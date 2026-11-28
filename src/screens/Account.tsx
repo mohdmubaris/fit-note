@@ -148,7 +148,8 @@ function Guest() {
             <>
               <p className="sub" style={{ textAlign: 'center' }}>or</p>
               <Btn block disabled={busy} onClick={() => social('google')}>Continue with Google</Btn>
-              <Btn block disabled={busy} onClick={() => social('apple')}>Continue with Apple</Btn>
+              {/* Apple sign-in needs an Apple developer account; switch it on with VITE_FIREBASE_APPLE=1. */}
+              {import.meta.env.VITE_FIREBASE_APPLE === '1' && <Btn block disabled={busy} onClick={() => social('apple')}>Continue with Apple</Btn>}
             </>
           )}
         </form>
