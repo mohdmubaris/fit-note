@@ -19,6 +19,25 @@ Native code never reads the database. The web app pushes a small JSON **summary*
 
 Event: `fitAction` with `{ action: string }` fired when the app is running and an action arrives.
 
+### 1b. Live timers (v2) — every timer the app runs
+
+`startRest` / `stopRest` stay as they are. Two more methods cover **all** timers:
+
+| Method | Args | Returns |
+|---|---|---|
+| `startTimer` | `{ id: 'rest' \| 'workout' \| 'interval', mode: 'down' \| 'up', title: string, subtitle?: string, emoji?: string, color?: string, endsAt?: number, total?: number, startedAt?: number, paused?: boolean, pausedText?: string }` | `{ ok: boolean }` |
+| `stopTimer` | `{ id: 'rest' \| 'workout' \| 'interval' }` | `{ ok: boolean }` |
+
+- `mode: 'down'` counts down to `endsAt` (ms epoch); `total` is the full length in seconds (for the progress ring/bar).
+- `mode: 'up'` counts up from `startedAt` (ms epoch, already shifted for earlier pauses) — the workout clock.
+- `paused: true` shows `pausedText` (e.g. `12:40`) instead of a running clock.
+- Calling `startTimer` again with the same `id` **updates** it (new phase of an interval, +15 s of rest, pause/resume). Each `id` is its own activity/notification; several may be live at once.
+- `color` is a hex string (default `#FF453A`; rest uses `#64D2FF`, interval work `#FF453A`, interval rest `#64D2FF`, workout `#30D158`). `emoji` is a single emoji shown next to the title.
+- **iOS:** Live Activity on the Lock Screen and in the Dynamic Island (compact, minimal and expanded), with a self-updating timer text, an animated progress ring / bar for countdowns, and a gentle pulse / symbol effect while running (use `contentTransition(.numericText())`, `symbolEffect` where available, gated with `#available`). Expanded buttons (iOS 17+): rest → `−15` `+15` `Skip`; workout → `Set done ✓` and `Pause/Resume`; interval → `Open`.
+- **Android:** an ongoing notification per `id` with a chronometer (count up or down), a progress bar for countdowns, the app's notification icon `ic_stat_fit`, accent colour, and action buttons: rest → `−15` `+15` `Skip`; workout → `Set done ✓` `Pause/Resume`; interval → none. Low-importance channel `fit_timers` (silent), separate from reminder channels.
+
+New action strings: `clock:toggle` (pause / resume the workout clock).
+
 ## 2. `summary.json`
 
 Decode **tolerantly**: every field is optional; one bad field must never blank a widget.

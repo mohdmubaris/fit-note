@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  BodyEntry, Exercise, Notice, Photo, Plan, SetRow, Setting, StepsEntry, WaterEntry, Widget, Workout,
+  BodyEntry, Diet, Exercise, FoodEntry, Notice, Photo, Plan, SetRow, Setting, StepsEntry, WaterEntry, Widget, Workout,
 } from './types'
 import { SEED_EXERCISES } from './seed/exercises'
 
@@ -16,6 +16,8 @@ export class FitDB extends Dexie {
   notices!: Table<Notice, number>
   widgets!: Table<Widget, number>
   photos!: Table<Photo, number>
+  diets!: Table<Diet, number>
+  food!: Table<FoodEntry, number>
 
   constructor(name = 'fitnote') {
     super(name)
@@ -33,13 +35,15 @@ export class FitDB extends Dexie {
     })
     // v2: progress photos — kept on this device only, never synced or backed up.
     this.version(2).stores({ photos: 'id, at' })
+    // v3: diets and the food log.
+    this.version(3).stores({ diets: 'id, active, mt', food: 'id, at, mt' })
   }
 }
 
 export const db = new FitDB()
 
 /** Tables that sync between devices (Phase 2). */
-export const SYNCED_TABLES = ['exercises', 'plans', 'workouts', 'sets', 'body', 'water', 'steps'] as const
+export const SYNCED_TABLES = ['exercises', 'plans', 'workouts', 'sets', 'body', 'water', 'steps', 'diets', 'food'] as const
 
 /** Adds any built-in exercises that are missing (first run, or after an app update). */
 export async function ensureSeed(d: FitDB = db): Promise<void> {

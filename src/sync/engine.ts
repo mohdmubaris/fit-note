@@ -21,6 +21,7 @@ import {
   SyncBusyError, clearSyncedData, forgetOwner, markOwnTransaction, readMeta, syncOnce, watchLocalChanges,
   type Remote, type RemoteHead, type Session,
 } from './local'
+import { publishProfile } from './profile'
 
 export type SyncState = 'off' | 'idle' | 'syncing' | 'error'
 export interface SyncStatus {
@@ -181,6 +182,8 @@ export function syncNow(): Promise<number> {
       if (mine !== token) return 0
       failures = 0
       set({ state: 'idle', lastSyncedAt: Date.now(), error: undefined })
+      // small admin-only profile (totals, last seen): at most every 10 minutes, never breaks sync
+      void publishProfile()
       return res.pulled
     } catch (e) {
       if (mine !== token) return 0

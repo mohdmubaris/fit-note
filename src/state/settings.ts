@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { PinRecord } from '../logic/pin'
 import type { Goal } from '../logic/goals'
+import type { Activity, DietPref } from '../logic/nutrition'
 
 export const PALETTES = ['ember', 'ocean', 'aurora', 'forest', 'candy', 'lagoon', 'royal', 'azure', 'pure', 'mono'] as const
 export type Palette = (typeof PALETTES)[number]
@@ -33,6 +34,14 @@ export interface Settings {
   goals: Goal[]
   /** Badge ids already celebrated. */
   badgesSeen: string[]
+  /** Body profile for BMI, calories and diet suggestions (all optional). */
+  heightCm: number | null
+  birthYear: number | null
+  sex: 'male' | 'female' | null
+  activity: Activity
+  dietPref: DietPref
+  /** The user's own daily calorie number; null = use the calculated one. */
+  kcalTarget: number | null
 }
 
 export const DEFAULTS: Settings = {
@@ -58,6 +67,12 @@ export const DEFAULTS: Settings = {
   weeklyTarget: 4,
   goals: [],
   badgesSeen: [],
+  heightCm: null,
+  birthYear: null,
+  sex: null,
+  activity: 'light',
+  dietPref: 'any',
+  kcalTarget: null,
 }
 
 /** These stay on this device and are never synced. */

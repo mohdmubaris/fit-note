@@ -21,3 +21,4 @@ ios/App/Pods
 ios/DerivedData
 *.keystore
 *.jks
+.firebase/

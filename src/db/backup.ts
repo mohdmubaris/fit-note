@@ -2,7 +2,7 @@ import { db, type FitDB } from './db'
 import type { Exercise, SetRow, Workout } from './types'
 
 // Photos stay out of backups on purpose: they are large and local-only.
-const TABLES = ['exercises', 'plans', 'workouts', 'sets', 'body', 'water', 'steps', 'settings'] as const
+const TABLES = ['exercises', 'plans', 'workouts', 'sets', 'body', 'water', 'steps', 'diets', 'food', 'settings'] as const
 type TableName = (typeof TABLES)[number]
 /** Never restored from a file: they belong to this device. */
 const SKIP_SETTINGS = new Set(['pin'])

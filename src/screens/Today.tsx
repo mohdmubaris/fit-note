@@ -7,6 +7,7 @@ import { DAY, WEEKDAYS, dayKey, startOfDay, weekKeys } from '../logic/dates'
 import { currentStreak } from '../logic/streak'
 import { workoutsThisWeek } from '../logic/goals'
 import { claimNewBadges } from '../db/queries'
+import { Diet } from './Diet'
 import { Goals } from './Goals'
 import { Recovery, loadRecovery, verdict } from './Recovery'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
@@ -232,6 +233,7 @@ export function Today() {
         <Chip onClick={() => setLog('water')}>💧 Water</Chip>
         <Chip onClick={() => setLog('weight')}>⚖️ Weight</Chip>
         <Chip onClick={() => setLog('steps')}>👣 Steps</Chip>
+        <Chip onClick={() => nav.push(() => <Diet />)}>🍽 Food</Chip>
       </Rise>
 
       <KeypadSheet

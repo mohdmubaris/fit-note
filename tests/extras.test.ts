@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { INTERVAL_PRESETS, intervalState, percentTable, totalSeconds } from '../src/logic/interval'
 import { buildSummary, parseAction, type SummaryInput } from '../src/logic/summary'
 import { cleanGroups, groupOf, supersetNext, toggleLink } from '../src/logic/superset'
+import { clockUsed, workoutDurationMs, workoutElapsedMs } from '../src/logic/workoutMath'
 
 describe('supersets', () => {
   const order = [1, 2, 3, 4]
@@ -111,5 +112,24 @@ describe('actions from widgets, tiles and links', () => {
     for (const bad of ['', 'delete', 'water:', 'water:abc', 'water:999999', 'water:-5', 'weight:5', 'weight:1e9', 'rest:9999', 'open:settings', 'open:../etc', 'water:250;drop', '<script>']) {
       expect(parseAction(bad)).toBeNull()
     }
+  })
+})
+
+describe('workout clock', () => {
+  it('does not run until it is started', () => {
+    expect(workoutElapsedMs({}, 5000)).toBe(0)
+    expect(clockUsed({})).toBe(false)
+  })
+  it('counts only between start and pause', () => {
+    expect(workoutElapsedMs({ clockStart: 1000 }, 4000)).toBe(3000)
+    expect(workoutElapsedMs({ clockMs: 3000 }, 99999)).toBe(3000) // paused
+    expect(workoutElapsedMs({ clockMs: 3000, clockStart: 10000 }, 12000)).toBe(5000) // resumed
+    expect(clockUsed({ clockMs: 3000 })).toBe(true)
+  })
+  it('falls back to logged time when the clock was never used', () => {
+    expect(workoutDurationMs({ clockStart: 0 }, 500, 60000, 999999)).toBe(60000) // clock wins
+    expect(workoutDurationMs({}, 10000, 70000)).toBe(60000) // first set → finish
+    expect(workoutDurationMs({}, 69000, 70000, 1800000)).toBe(1800000) // a 30-minute walk logged at the end
+    expect(workoutDurationMs({}, undefined, 70000)).toBe(0)
   })
 })

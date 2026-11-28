@@ -33,6 +33,8 @@ export interface Plan extends Synced {
   emoji: string
   days: PlanDay[]
   active: 0 | 1
+  /** A saved template: listed under "My templates", never the plan of the day. */
+  isTemplate?: 1
 }
 
 export interface Workout extends Synced {
@@ -47,6 +49,10 @@ export interface Workout extends Synced {
   /** Exercise ids in display order; equal `superset` group numbers are linked. */
   order: number[]
   supersets?: Record<number, number>
+  /** Workout clock: when it was last started (undefined = not running). It never starts by itself. */
+  clockStart?: number
+  /** Workout clock: time already counted before the last start, in ms. */
+  clockMs?: number
   /** Rest seconds per exercise id. */
   rests?: Record<number, number>
   /** Notes per exercise id. */
@@ -82,3 +88,11 @@ export interface Setting { key: string; value: unknown }
 export interface Notice { id: number; at: number; emoji: string; text: string; read: 0 | 1 }
 export interface Widget { id: number; order: number; kind: string; size: 's' | 'm' | 'l'; color?: string }
 export interface Photo { id: number; at: number; blob: Blob }
+
+import type { Meal } from '../logic/nutrition'
+
+/** A day of eating: the user's own or one made from a suggested plan. */
+export interface Diet extends Synced { name: string; emoji: string; meals: Meal[]; active: 0 | 1 }
+
+/** Something eaten. `meal` links it to a meal of a diet ("dietId:index") so it can be un-ticked. */
+export interface FoodEntry extends Synced { at: number; name: string; kcal: number; protein: number; carbs: number; fat: number; meal?: string }

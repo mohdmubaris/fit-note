@@ -13,13 +13,15 @@ import { IntervalTimer, OneRmCalc } from './Tools'
 import { HealthScreen, WidgetCheck } from './Devices'
 import { Reminders } from './Reminders'
 import { Account } from './Account'
+import { BodyStats } from './BodyStats'
+import { Diet } from './Diet'
 import { Goals } from './Goals'
 import { Recovery } from './Recovery'
 import { Library } from './Exercises'
 import { HistoryList } from './History'
 
 const TILES: [emoji: string, label: string, render: () => React.JSX.Element][] = [
-  ['⚖️', 'Body', () => <Body />], ['💧', 'Water', () => <Water />], ['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />],
+  ['⚖️', 'Body', () => <Body />], ['🧮', 'Body stats', () => <BodyStats />], ['🥗', 'Diet', () => <Diet />], ['💧', 'Water', () => <Water />], ['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />],
   ['🎯', 'Goals', () => <Goals />], ['🔋', 'Recovery', () => <Recovery />],
 ]
 
@@ -74,7 +76,7 @@ export function More() {
 
       <Label>About</Label>
       <List>
-        <Row icon={<Icon name="help" size={18} />} color="var(--pink)" title="Fit Note" sub="No ads, no tracking. Private by default." end="0.1.0" />
+        <Row icon={<Icon name="help" size={18} />} color="var(--pink)" title="Fit Note" sub="No ads. On this device only, unless you sign in to sync." end="0.1.0" />
       </List>
     </Screen>
   )

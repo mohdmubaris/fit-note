@@ -161,6 +161,9 @@ function Guest() {
       <p className="sub" style={note}>
         With an account, your workouts, plans, body and water logs and goals are kept in step on all your devices. Photos, your PIN and the look of the app always stay on each device.
       </p>
+      <p className="sub" style={{ margin: '10px 18px 0' }}>
+        🔎 Good to know: synced data is stored on Fit Note's servers, and the Fit Note team can see it (your email, stats and synced logs) to run and support the service. Stay signed out if you want everything to remain only on this device.
+      </p>
     </>
   )
 }

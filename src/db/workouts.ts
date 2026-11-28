@@ -3,7 +3,7 @@ import { newId } from './ids'
 import { isTimed } from './seed/exercises'
 import type { Exercise, Plan, SetRow, Workout } from './types'
 import { isPR } from '../logic/pr'
-import { estimateKcal, suggestKg, volumeKg } from '../logic/workoutMath'
+import { estimateKcal, suggestKg, volumeKg, workoutDurationMs, workoutElapsedMs } from '../logic/workoutMath'
 
 export interface StartItem { exerciseId: number; sets: number; reps: number; rest: number }
 export interface StartOptions {
@@ -184,15 +184,18 @@ export async function finishWorkout(w: Workout, bodyKg?: number, d: FitDB = db):
   }
   const exs = await d.exercises.bulkGet([...new Set(done.map((s) => s.exerciseId))])
   const cardio = exs.length > 0 && exs.every((e) => e?.kind === 'cardio')
-  const kcal = estimateKcal((now - w.startedAt) / 60000, bodyKg, cardio)
+  // Duration comes from the workout clock (or first set → now when the clock was never used).
+  const loggedMs = done.reduce((a, s) => a + (s.seconds ?? 0), 0) * 1000
+  const durationMs = workoutDurationMs(w, done.length ? Math.min(...done.map((s) => s.at)) : undefined, now, loggedMs)
+  const kcal = estimateKcal(durationMs / 60000, bodyKg, cardio)
   await d.transaction('rw', d.workouts, d.sets, async () => {
     for (const s of sets) if (!s.done) await d.sets.update(s.id, { del: 1, mt: now })
-    await d.workouts.update(w.id, { endedAt: now, kcal, order: w.order.filter((id) => done.some((s) => s.exerciseId === id)), mt: now })
+    await d.workouts.update(w.id, { startedAt: now - durationMs, endedAt: now, clockStart: undefined, clockMs: durationMs, kcal, order: w.order.filter((id) => done.some((s) => s.exerciseId === id)), mt: now })
   })
   return {
     workoutId: w.id,
     name: w.name,
-    seconds: Math.round((now - w.startedAt) / 1000),
+    seconds: Math.round(durationMs / 1000),
     volumeKg: volumeKg(done),
     sets: done.filter((s) => !s.warm).length,
     kcal,
@@ -206,4 +209,11 @@ export async function discardWorkout(w: Workout, d: FitDB = db): Promise<void> {
     await d.sets.where('workoutId').equals(w.id).modify({ del: 1, mt: now })
     await d.workouts.update(w.id, { del: 1, mt: now })
   })
+}
+
+/** Starts or pauses the workout clock. */
+export async function toggleClock(w: Workout, d: FitDB = db): Promise<void> {
+  const now = Date.now()
+  if (w.clockStart != null) await d.workouts.update(w.id, { clockStart: undefined, clockMs: workoutElapsedMs(w, now), mt: now })
+  else await d.workouts.update(w.id, { clockStart: now, mt: now })
 }

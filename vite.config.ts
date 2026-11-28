@@ -34,11 +34,22 @@ export default defineConfig({
           { name: 'Add water', url: './?action=water:250', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wav,woff2}'], navigateFallback: 'index.html', cleanupOutdatedCaches: true },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,wav,woff2}'],
+        // the owner's admin page is not part of the offline app
+        globIgnores: ['admin.html', 'assets/admin-*'],
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/\/admin(\.html)?$/],
+        cleanupOutdatedCaches: true,
+      },
     }),
   ],
   server: { port: 5183, strictPort: true },
-  build: { chunkSizeWarningLimit: 900 },
+  build: {
+    chunkSizeWarningLimit: 900,
+    // two pages: the app (index.html) and the owner's admin panel (admin.html)
+    rollupOptions: { input: { main: 'index.html', admin: 'admin.html' } },
+  },
   test: {
     environment: 'node',
     setupFiles: ['tests/setup.ts'],

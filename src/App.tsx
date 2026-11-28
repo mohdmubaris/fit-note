@@ -16,6 +16,9 @@ import { LockGate } from './ui/Lock'
 import { initBridge } from './platform/bridge'
 import { Bubble } from './screens/Devices'
 import { RestPill } from './screens/workout/RestPill'
+import { ActivePill } from './screens/workout/ActivePill'
+import { activeWorkout } from './db/workouts'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useRest } from './state/rest'
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -35,6 +38,7 @@ export function App() {
   const { tab, stack } = useNav()
   const pushed = stack.length > 0
   const resting = !!useRest()
+  const active = useLiveQuery(() => activeWorkout().then((w) => w ?? null), [])
 
   useEffect(() => {
     if (!s) return
@@ -141,7 +145,7 @@ export function App() {
       </LayoutGroup>
 
       <AnimatePresence>
-        {!pushed && tab !== 'workout' && !resting && (
+        {!pushed && tab !== 'workout' && !resting && !active && (
           <motion.button
             key="fab" type="button" className="fab" aria-label="Start workout"
             initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0, rotate: 90 }}
@@ -153,6 +157,9 @@ export function App() {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {active && !pushed && tab !== 'workout' && !resting && <ActivePill key="now" workout={active} />}
+      </AnimatePresence>
       <RestPill />
       </>}
       <ToastHost />

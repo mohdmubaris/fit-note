@@ -6,12 +6,12 @@ import { seedId } from '../../db/seed/exercises'
 import type { Exercise, SetRow, Workout as WorkoutRow } from '../../db/types'
 import {
   activeWorkout, addExercise, addSet, addWarmups, completeSet, discardWorkout, finishWorkout, lastSetsFor, live,
-  removeExercise, removeSet, repeatWorkout, startPlanDay, startWorkout, swapExercise, uncompleteSet, updateSet,
+  removeExercise, removeSet, repeatWorkout, startPlanDay, startWorkout, swapExercise, toggleClock, uncompleteSet, updateSet,
 } from '../../db/workouts'
 import { estimateMinutes, nextDayIndex } from '../../logic/nextDay'
 import { PLATES, platesPerSide, warmupSets } from '../../logic/plates'
 import { epley1RM } from '../../logic/pr'
-import { volumeKg } from '../../logic/workoutMath'
+import { clockUsed, volumeKg, workoutElapsedMs } from '../../logic/workoutMath'
 import { cleanGroups, groupOf, supersetNext, toggleLink } from '../../logic/superset'
 import { exportWorkoutToHealth } from '../../platform/bridge'
 import { renderShareCard, shareImage } from '../../platform/share'
@@ -322,12 +322,17 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
     <Screen title={w.name} {...header}>
       <div className="timer-bar">
         <div>
-          <div className="hero-num" style={{ fontSize: 40 }}><Roll value={fmtDuration((now - w.startedAt) / 1000)} /></div>
+          <div className="hero-num" style={{ fontSize: 40, opacity: w.clockStart != null ? 1 : 0.55 }}><Roll value={fmtDuration(workoutElapsedMs(w, now) / 1000)} /></div>
           <div className="sub">
             {doneN} of {work.length} sets{vol > 0 ? ` · ${Math.round(toDisplayWeight(vol, unit)).toLocaleString()} ${unit} lifted` : ''}
           </div>
         </div>
-        <Btn variant="primary" sm style={{ height: 44, padding: '0 20px' }} onClick={() => void finish()}>Finish</Btn>
+        <div className="row-h" style={{ gap: 8 }}>
+          <Btn sm style={{ height: 44, padding: '0 16px' }} aria-label={w.clockStart != null ? 'Pause the clock' : 'Start the clock'} onClick={() => void toggleClock(w)}>
+            {w.clockStart != null ? '⏸ Pause' : clockUsed(w) ? '▶ Resume' : '▶ Start'}
+          </Btn>
+          <Btn variant="primary" sm style={{ height: 44, padding: '0 20px' }} onClick={() => void finish()}>Finish</Btn>
+        </div>
       </div>
       <div className="prog" role="progressbar" aria-label="Workout progress" aria-valuemin={0} aria-valuemax={work.length} aria-valuenow={doneN}>
         <motion.i animate={{ width: `${work.length ? (doneN / work.length) * 100 : 0}%` }} transition={softSpring} />
@@ -400,6 +405,14 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
                     </>
                   )}
 
+                  {mode === 'reps' && (
+                    <div className="chips" style={{ margin: '6px -18px 0', padding: '2px 18px' }} aria-label="Quick picks">
+                      {prevSet && (prevSet.reps ?? 0) > 0 && (
+                        <Chip color="var(--teal)" onClick={() => { setKg(prevSet.kg ?? 0); void updateSet(curSet.id, { reps: prevSet.reps }) }}>↺ Same as last</Chip>
+                      )}
+                      {[5, 6, 8, 10, 12, 15].map((n) => <Chip key={n} on={curSet.reps === n} onClick={() => patch({ reps: n })}>{n}</Chip>)}
+                    </div>
+                  )}
                   <div className="hint" style={{ margin: '8px 0 12px' }}>
                     {prevSet ? `🎯 Beat last time — ${setText(prevSet, s)}` : mode === 'reps' ? '🌱 First time — pick a weight you can control' : '🌱 First time — set your baseline'}
                   </div>

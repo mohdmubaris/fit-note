@@ -4,6 +4,8 @@
 
 - **On the device first.** Workouts, body measurements, water and goals are stored locally (IndexedDB). The app works fully without an account (guest mode).
 - **Sync is optional.** When you sign in, data syncs through Firebase (Auth + Firestore) under your own user path `users/{uid}/…`. Firestore rules are the real security layer: owner-only access, field validation and size limits, deny by default.
+- **The app owner can see synced data.** Synced copies are encrypted at rest, but the key is stored in the same Firebase project, and the owner's admin panel (`/admin.html`, see `docs/ADMIN.md`) can read every signed-in user's profile, stats and synced logs. This is not end-to-end encryption. The app says so on the Account & sync screen. Guests who never sign in are not affected: nothing of theirs leaves the device.
+- **Shared templates are visible to other signed-in users** together with the sharer's display name.
 - **Native code never reads the database.** Widgets, tiles and the Windows shell only receive the small summary and send back the action strings described in `docs/NATIVE-CONTRACT.md`.
 
 ## App-side protections

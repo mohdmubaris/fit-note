@@ -23,3 +23,23 @@ export function suggestKg(prev: Pick<SetRow, 'kg' | 'reps' | 'warm'>[], targetRe
   const allHit = targetReps > 0 && work.every((s) => (s.reps ?? 0) >= targetReps)
   return allHit ? top + stepKg : top
 }
+
+type Clock = Pick<import('../db/types').Workout, 'clockStart' | 'clockMs'>
+
+/** Time on the workout clock. The clock only runs between Start and Pause. */
+export function workoutElapsedMs(w: Clock, now: number): number {
+  return (w.clockMs ?? 0) + (w.clockStart != null ? Math.max(0, now - w.clockStart) : 0)
+}
+
+/** Has the clock ever been started? */
+export const clockUsed = (w: Clock): boolean => w.clockStart != null || (w.clockMs ?? 0) > 0
+
+/**
+ * How long a finished workout lasted: the clock when it was used; otherwise the longer of
+ * "first logged set → finish" and the time typed into timed sets (a 30-minute walk logged
+ * afterwards is still 30 minutes).
+ */
+export function workoutDurationMs(w: Clock, firstSetAt: number | undefined, now: number, loggedMs = 0): number {
+  if (clockUsed(w)) return workoutElapsedMs(w, now)
+  return Math.max(firstSetAt != null ? Math.max(0, now - firstSetAt) : 0, loggedMs)
+}
