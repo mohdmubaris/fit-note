@@ -12,6 +12,7 @@ import { DailyGoals, DataScreen, PrivacyLock, WorkoutOptions } from './Settings'
 import { IntervalTimer, OneRmCalc } from './Tools'
 import { HealthScreen, WidgetCheck } from './Devices'
 import { Reminders } from './Reminders'
+import { Account } from './Account'
 import { Goals } from './Goals'
 import { Recovery } from './Recovery'
 import { Library } from './Exercises'
@@ -66,13 +67,14 @@ export function More() {
 
       <Label>Data & privacy</Label>
       <List>
+        <Row icon={<Icon name="user" size={18} />} color="var(--blue)" title="Account & sync" sub="Optional — keep devices in step" chevron onClick={() => nav.push(() => <Account />)} />
         <Row icon={<Icon name="shield" size={18} />} color="var(--green)" title="Privacy lock" end={s?.pin ? 'On' : 'Off'} chevron onClick={() => nav.push(() => <PrivacyLock />)} />
         <Row icon={<Icon name="data" size={18} />} color="var(--teal)" title="Backup & export" chevron onClick={() => nav.push(() => <DataScreen />)} />
       </List>
 
       <Label>About</Label>
       <List>
-        <Row icon={<Icon name="help" size={18} />} color="var(--pink)" title="Fit Note" sub="No ads, no tracking. Data stays on this device." end="0.1.0" />
+        <Row icon={<Icon name="help" size={18} />} color="var(--pink)" title="Fit Note" sub="No ads, no tracking. Private by default." end="0.1.0" />
       </List>
     </Screen>
   )

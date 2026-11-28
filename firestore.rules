@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fit Note security rules (deny by default: anything not listed here is blocked)
+//
+// The only thing stored online is each person's own synced copy:
+//
+//   users/{uid}/sync/meta     which upload is current (revision, number of chunks)
+//   users/{uid}/sync/c0 … c11 the encrypted copy, cut into chunks
+//   users/{uid}/sync/key      the account's encryption key
+//
+// • Only the signed-in owner can read or write them. Nobody else, ever.
+// • E-mail + password accounts must confirm their address first; Google / Apple are confirmed already.
+// • Every field is checked (names, types, sizes), so the database can't be used to store anything else.
+// • There are no public collections, no lists and no admin access from any app.
+//
+// Tests: tests-rules/firestore.rules.test.ts  (npm run test:rules)
+// ─────────────────────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    // confirmed e-mail, or a sign-in that Google / Apple already confirmed (anonymous or custom sign-ins never qualify)
+    function verifiedOrSocial() {
+      return request.auth.token.get('email_verified', false) == true
+        || request.auth.token.firebase.get('sign_in_provider', '') in ['google.com', 'apple.com'];
+    }
+    function canSync(uid) { return isSelf(uid) && verifiedOrSocial(); }
+
+    function metaPath(uid) { return /databases/$(database)/documents/users/$(uid)/sync/meta; }
+    // id of one upload: 24 hex characters, the same on the meta document and on each of its chunks
+    function uploadId(v) { return v is string && v.matches('^[a-f0-9]{24}$'); }
+
+    function validMeta(d) {
+      return d.keys().hasOnly(['v', 'rev', 'id', 'chunks', 'size', 'at'])
+        && d.keys().hasAll(['v', 'rev', 'id', 'chunks', 'size', 'at'])
+        && d.v == 1
+        && d.rev is int && d.rev >= 1
+        && uploadId(d.id)
+        && d.chunks is int && d.chunks >= 1 && d.chunks <= 12
+        && d.size is int && d.size >= 0 && d.size <= 8400000
+        && d.at == request.time;
+    }
+    function validChunk(d) {
+      return d.keys().hasOnly(['rev', 'id', 'd'])
+        && d.keys().hasAll(['rev', 'id', 'd'])
+        && d.rev is int && d.rev >= 1
+        && uploadId(d.id)
+        && d.d is string && d.d.size() <= 700000;
+    }
+    // the meta document as it will be after this write (one lookup per chunk)
+    function belongsToUpload(uid, d) {
+      let m = getAfter(metaPath(uid)).data;
+      return m.id == d.id && m.rev == d.rev;
+    }
+    function validKey(d) {
+      return d.keys().hasOnly(['k', 'at'])
+        && d.keys().hasAll(['k', 'at'])
+        && d.k is string && d.k.matches('^[A-Za-z0-9+/]{43}=$')
+        && d.at == request.time;
+    }
+
+    match /users/{uid}/sync/meta {
+      allow get: if canSync(uid);
+      // the first upload is revision 1; every later one is exactly one higher than the copy it replaces,
+      // so an app that didn't see the latest upload can never overwrite it
+      allow create: if canSync(uid) && validMeta(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if canSync(uid) && validMeta(request.resource.data) && request.resource.data.rev == resource.data.rev + 1;
+      // deleting needs no confirmed e-mail: anyone may erase their own data
+      allow delete: if isSelf(uid);
+    }
+
+    match /users/{uid}/sync/key {
+      allow get: if canSync(uid);
+      allow create: if canSync(uid) && validKey(request.resource.data);
+      // the key never changes (changing it would lock the other devices out); erase and start again instead
+      allow update: if false;
+      allow delete: if isSelf(uid);
+    }
+
+    match /users/{uid}/sync/{chunk} {
+      allow get: if canSync(uid) && chunk.matches('^c([0-9]|1[01])$');
+      // a chunk is only accepted together with the meta document of the same upload (same write)
+      allow create, update: if canSync(uid) && chunk.matches('^c([0-9]|1[01])$')
+        && validChunk(request.resource.data)
+        && belongsToUpload(uid, request.resource.data);
+      allow delete: if isSelf(uid) && chunk.matches('^c([0-9]|1[01])$');
+    }
+
+    // Everything else, including users/{uid} itself and listing any collection, is denied.
+  }
+}

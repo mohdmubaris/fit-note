@@ -110,8 +110,13 @@ export function DataScreen() {
       />
       <Confirm
         open={wipe} onClose={() => setWipe(false)} title="Delete everything?"
-        text="All workouts, plans, body data, photos and settings on this device are removed. This can't be undone." action="Delete everything"
-        onConfirm={() => { void db.delete().then(() => { try { localStorage.clear() } catch { /* ignore */ } location.reload() }) }}
+        text="All workouts, plans, body data, photos and settings on this device are removed and you are signed out. A synced copy in your account is kept — delete that from Account & sync. This can't be undone." action="Delete everything"
+        onConfirm={() => {
+          // Sign out first, otherwise the next sync would bring the cloud copy straight back.
+          void import('../sync/auth').then((m) => m.signOut()).catch(() => {})
+            .then(() => db.delete())
+            .then(() => { try { localStorage.clear() } catch { /* ignore */ } location.reload() })
+        }}
       />
     </Screen>
   )

@@ -15,7 +15,7 @@
     "desktop": "npm run build && electron .",
     "desktop:build": "npm run build && electron-builder --win",
     "cap:sync": "npm run build && cap sync",
-    "test:rules": "firebase emulators:exec --only firestore \"vitest run --config vitest.rules.config.ts\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-fit-note-rules \"vitest run --config vitest.rules.config.ts\""
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

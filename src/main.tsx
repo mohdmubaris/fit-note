@@ -5,9 +5,11 @@ import './index.css'
 import { App } from './App'
 import { ensureSeed } from './db/db'
 import { applyLook } from './state/settings'
+import { startSync } from './sync/engine'
 
 applyLook()
-void ensureSeed()
+// Sync is a no-op for guests and when this build has no Firebase config.
+void ensureSeed().then(() => startSync())
 
 // Offline support for the website only — the phone and Windows apps already ship their files.
 const isWebsite = /^https?:$/.test(location.protocol) && !Capacitor.isNativePlatform() && !('fitDesktop' in window)
