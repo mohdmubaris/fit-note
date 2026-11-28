@@ -61,18 +61,19 @@ Themes: **Dark · Light · System**. `color-scheme` follows the theme.
 
 | Meaning | Colour | Examples |
 |---|---|---|
-| **Accent / primary action / done** | green `#30d158` | FAB, Save, completed set ✓, Move ring |
+| **Accent / primary action** | red `#ff453a` | FAB, Save, Start, app icon, Move ring |
+| Done / success | green `#30d158` | completed set ✓, toggles on, Workout ring |
 | Cardio, water, steps | blue / teal | run, cycle, water ring, steps |
 | Strength, PRs | purple | lifting volume, new personal record badge |
 | Streaks, calories, energy | orange | 🔥 streak, kcal |
 | Heart rate, max effort, warnings | red | HR zones, over-training, delete |
 | Recovery, rest, sleep | teal | rest timer, recovery score |
 
-`--accent` defaults to **green** in Fit Note (Mony Note's is blue) — this is the only intentional brand difference.
+`--accent` defaults to **red** in Fit Note (Mony Note's is blue) — this is the only intentional brand difference. The app icon is a white dumbbell on a red gradient. Text and icons on the accent are white.
 
 ### 2.5 Palettes & styles (user-selectable, same system as Mony Note)
 
-- **Palettes** (`data-palette`): `ocean` (blue), `aurora` (purple/indigo), `forest` (green — default for Fit Note), `candy` (pink), `ember`, `lagoon`, `royal`, `azure`, `pure`, `mono` (greys). Each sets `--accent`, `--brand-1/2` and the ambient blobs.
+- **Palettes** (`data-palette`): `ocean` (blue), `aurora` (purple/indigo), `forest` (green), `candy` (pink), `ember` (red — default for Fit Note), `lagoon`, `royal`, `azure`, `pure`, `mono` (greys). Each sets `--accent`, `--brand-1/2` and the ambient blobs.
 - **Styles** (`data-style`): `glass` (default, blurred), `solid` (no blur, faster on old phones), `minimal` (no ambient blobs, flat cards).
 - **Ambient background**: 3–5 large blurred colour blobs (`--blob-1…5`) behind content, opacity `--blob-o: .24` dark / `.18` light, slowly drifting. Disabled in `minimal` and with `prefers-reduced-motion`.
 
@@ -126,7 +127,7 @@ Use `font-variant-numeric: tabular-nums` for every number that updates (timers, 
 ## 6. Layout & navigation
 
 - **Phone**: floating glass **tab bar** at the bottom — `height 68, radius 34, max-width 440, 12 px from edges, + safe-area`. 5 tabs: **Today · Workout · Progress · Plans · More**. Active tab = accent icon + label on a soft pill.
-- **FAB** (64 px circle, accent, black icon) above the tab bar on the right: **Start workout / Quick log**.
+- **FAB** (64 px circle, accent, white icon) above the tab bar on the right: **Start workout / Quick log**.
 - **Tablet ≥ 768 px**: two-column card grid. **Desktop ≥ 1024 px**: left sidebar replaces the tab bar; content max ~1100 px.
 - **Pushed screens** slide in from the right with a back button (circle glass icon button, top-left).
 - **Sheets** for every create/edit flow (bottom sheet on phone, centred modal on desktop), drag-to-close, Esc closes.
