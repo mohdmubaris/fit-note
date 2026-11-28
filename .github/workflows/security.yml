@@ -31,8 +31,11 @@ jobs:
     container: semgrep/semgrep
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # exported_activity is excluded on the owner's decision: the launcher screen and the
+      # Health Connect permission screens must be launchable by the system to work at all.
+      # When adding a new exported activity, review it by hand — this scan will not flag it.
       - name: Semgrep (OWASP Top 10, secrets, JS/TS, React, Java, Swift)
-        run: semgrep scan --error --config p/owasp-top-ten --config p/javascript --config p/typescript --config p/react --config p/secrets --exclude node_modules --exclude dist --exclude release
+        run: semgrep scan --error --config p/owasp-top-ten --config p/javascript --config p/typescript --config p/react --config p/secrets --exclude node_modules --exclude dist --exclude release --exclude-rule java.android.security.exported_activity.exported_activity
 
   dependencies:
     runs-on: ubuntu-latest
