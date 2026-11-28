@@ -210,7 +210,8 @@ export function initBridge(): void {
     void App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) { void drainActions(); void importHealth() } else pushSummary()
     })
-    void App.addListener('appUrlOpen', ({ url }) => void handleAction(url))
+    // fitnote:// links are turned into actions natively (queued or sent as `fitAction`),
+    // so they are deliberately not handled again here.
   })
 
   void safe(() => FitWidgets.addListener('fitAction', (e) => void handleAction(e.action)))

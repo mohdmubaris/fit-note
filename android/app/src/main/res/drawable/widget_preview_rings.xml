@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sample rings shown in the widget picker and until the first summary arrives -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path android:pathData="M50,6a44,44 0 1,1 0,88a44,44 0 1,1 0,-88" android:strokeColor="#38FF453A" android:strokeWidth="8" />
+    <path android:pathData="M50,16a34,34 0 1,1 0,68a34,34 0 1,1 0,-68" android:strokeColor="#3830D158" android:strokeWidth="8" />
+    <path android:pathData="M50,26a24,24 0 1,1 0,48a24,24 0 1,1 0,-48" android:strokeColor="#3864D2FF" android:strokeWidth="8" />
+    <path android:pathData="M50,36a14,14 0 1,1 0,28a14,14 0 1,1 0,-28" android:strokeColor="#380A84FF" android:strokeWidth="8" />
+    <path android:pathData="M50,6A44,44 0 1,1 36.4,91.8" android:strokeColor="#FFFF453A" android:strokeWidth="8" android:strokeLineCap="round" />
+    <path android:pathData="M50,16A34,34 0 0,1 70,77.5" android:strokeColor="#FF30D158" android:strokeWidth="8" android:strokeLineCap="round" />
+    <path android:pathData="M50,26A24,24 0 1,1 26.4,45.5" android:strokeColor="#FF64D2FF" android:strokeWidth="8" android:strokeLineCap="round" />
+    <path android:pathData="M50,36A14,14 0 1,1 40.4,60.2" android:strokeColor="#FF0A84FF" android:strokeWidth="8" android:strokeLineCap="round" />
+</vector>

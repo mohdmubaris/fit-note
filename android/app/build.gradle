@@ -1,0 +1,80 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "com.fitnote.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.fitnote.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // Release signing: values come from environment variables (CI secrets), never from the code
+    signingConfigs {
+        release {
+            if (System.getenv("FIT_KEYSTORE_FILE")) {
+                storeFile file(System.getenv("FIT_KEYSTORE_FILE"))
+                storePassword System.getenv("FIT_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("FIT_KEY_ALIAS")
+                keyPassword System.getenv("FIT_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // R8: shrink + obfuscate, strip debug logging. Never debuggable.
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("FIT_KEYSTORE_FILE")) {
+                signingConfig signingConfigs.release
+            } else {
+                // local test installs only: signed with this PC's debug key, but still a non-debuggable release build.
+                // Store builds always use the private release key (FIT_KEYSTORE_* environment variables).
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // FitHealth plugin: Health Connect (optional at runtime). Its API is Kotlin "suspend" based and is
+    // called from Java, so the Kotlin standard library is named explicitly for the compiler.
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation "androidx.health.connect:connect-client:$healthConnectVersion"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinStdlibVersion"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

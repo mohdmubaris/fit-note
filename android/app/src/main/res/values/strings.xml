@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fit Note</string>
+    <string name="title_activity_main">Fit Note</string>
+    <string name="package_name">com.fitnote.app</string>
+    <string name="custom_url_scheme">com.fitnote.app</string>
+
+    <!-- home-screen widgets: names in the picker -->
+    <string name="widget_rings_label">Today rings</string>
+    <string name="widget_rings_medium_label">Today rings and numbers</string>
+    <string name="widget_next_label">Next workout</string>
+    <string name="widget_rest_label">Rest timer</string>
+    <string name="widget_water_label">Water</string>
+    <string name="widget_streak_label">Streak</string>
+    <string name="widget_streak_medium_label">Streak and week</string>
+    <string name="widget_weight_label">Body weight trend</string>
+
+    <!-- home-screen widgets: descriptions in the picker -->
+    <string name="widget_rings_desc">Move, workout, steps and water at a glance</string>
+    <string name="widget_rings_medium_desc">Today\'s rings with the numbers beside them</string>
+    <string name="widget_next_desc">Your next workout with a Start button</string>
+    <string name="widget_rest_desc">A live countdown while you rest between sets</string>
+    <string name="widget_water_desc">Water today, with a one-tap glass</string>
+    <string name="widget_streak_desc">Your streak and this week\'s workouts</string>
+    <string name="widget_streak_medium_desc">Your streak with Monday to Sunday dots</string>
+    <string name="widget_weight_desc">Latest body weight and its trend</string>
+    <string name="widget_start_button">Start workout</string>
+
+    <!-- Quick Settings tiles -->
+    <string name="tile_start_label">Start workout</string>
+    <string name="tile_water_label">+ Water</string>
+
+    <!-- Health Connect: why Fit Note asks (opened from the Health Connect permission screen) -->
+    <string name="health_rationale_title">Fit Note and Health Connect</string>
+    <string name="health_rationale_body">Health Connect is optional. Fit Note works fully without it.\n\nIf you allow it, Fit Note reads today\'s steps, active calories, your latest body weight and resting heart rate to fill your rings and progress, and saves the workouts you finish (with their calories) so your other health apps can see them.\n\nThis data stays on your phone and in the sync or backup you choose yourself. It is never sold and never used for advertising. You can change or remove access at any time in Health Connect.</string>
+    <string name="health_rationale_close">Close</string>
+</resources>

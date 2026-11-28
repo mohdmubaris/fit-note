@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sample weight trend shown in the widget picker and until the first summary arrives -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="72dp"
+    android:viewportWidth="200"
+    android:viewportHeight="72">
+    <path android:pathData="M6,18L52,30L98,26L146,44L194,52L194,72L6,72Z" android:fillColor="#22FF453A" />
+    <path android:pathData="M6,18L52,30L98,26L146,44L194,52" android:strokeColor="#FFFF453A" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M194,47.5a4.5,4.5 0 1,1 0,9a4.5,4.5 0 1,1 0,-9" android:fillColor="#FFFFFFFF" />
+</vector>
