@@ -27,12 +27,13 @@ import { Confirm, Sheet } from '../../ui/Sheet'
 import { celebrate, toast } from '../../ui/feedback'
 import { bouncy, haptic, popItem, softSpring, spring, staggerParent } from '../../ui/motion'
 import { ExercisePicker } from './ExercisePicker'
+import { WorkoutDetail } from '../History'
 
 type Mode = 'reps' | 'time' | 'cardio'
-const modeOf = (s: SetRow): Mode => (s.meters != null ? 'cardio' : s.seconds != null ? 'time' : 'reps')
+export const modeOf = (s: SetRow): Mode => (s.meters != null ? 'cardio' : s.seconds != null ? 'time' : 'reps')
 const stepKgOf = (s: Settings) => (s.weightUnit === 'lb' ? lbToKg(5) : 2.5)
 
-function setText(x: SetRow, s: Settings): string {
+export function setText(x: SetRow, s: Settings): string {
   const m = modeOf(x)
   if (m === 'cardio') return fmtDuration(x.seconds ?? 0) + (x.meters ? ` · ${fmtDistance(x.meters, s.distanceUnit)}` : '')
   if (m === 'time') return fmtDuration(x.seconds ?? 0)
@@ -159,7 +160,7 @@ function StartScreen({ s }: { s: Settings }) {
               <List>
                 {data.recent.map((w) => (
                   <Row
-                    key={w.id} emoji="✅" title={w.name}
+                    key={w.id} emoji="✅" title={w.name} chevron onClick={() => nav.push(() => <WorkoutDetail id={w.id} />)}
                     sub={`${new Date(w.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · ${Math.max(1, Math.round(((w.endedAt ?? w.startedAt) - w.startedAt) / 60000))} min${w.kcal ? ` · ${w.kcal} kcal` : ''}`}
                   />
                 ))}
@@ -463,7 +464,7 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
   )
 }
 
-function Stepper({ label, value, unit, onMinus, onPlus, onTap }: { label: string; value: string; unit: string; onMinus: () => void; onPlus: () => void; onTap: () => void }) {
+export function Stepper({ label, value, unit, onMinus, onPlus, onTap }: { label: string; value: string; unit: string; onMinus: () => void; onPlus: () => void; onTap: () => void }) {
   return (
     <div className="stp">
       <label>{label}</label>

@@ -9,7 +9,7 @@ import { bouncy, haptic, softSpring, spring } from './ui/motion'
 import { Today } from './screens/Today'
 import { Plans } from './screens/Plans'
 import { More } from './screens/More'
-import { Progress } from './screens/Placeholders'
+import { Progress } from './screens/Progress'
 import { Workout } from './screens/workout/Workout'
 import { RestPill } from './screens/workout/RestPill'
 import { useRest } from './state/rest'
@@ -90,8 +90,12 @@ export function App() {
           <AnimatePresence>
             {stack.map((p) => (
               <motion.div
-                key={p.key} className="screen-wrap" style={{ zIndex: 20 }}
-                initial={{ x: '100%', opacity: 0.4 }} animate={{ x: 0, opacity: 1 }} exit={{ x: '100%', opacity: 0 }}
+                key={p.key} className="screen-wrap"
+                style={{ zIndex: 20, pointerEvents: p === stack[stack.length - 1] ? undefined : 'none' }}
+                aria-hidden={p !== stack[stack.length - 1]}
+                initial={{ x: '100%', opacity: 0.4 }}
+                animate={p === stack[stack.length - 1] ? { x: 0, opacity: 1 } : { x: '-14%', opacity: 0 }}
+                exit={{ x: '100%', opacity: 0 }}
                 transition={softSpring}
               >
                 {p.render()}

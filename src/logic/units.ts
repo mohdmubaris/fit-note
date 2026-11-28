@@ -40,3 +40,10 @@ export function fmtDuration(totalSeconds: number): string {
 }
 
 export const fmtMl = (ml: number): string => (ml >= 1000 ? `${trimNum(ml / 1000, 2)} L` : `${Math.round(ml)} ml`)
+
+/** Big totals stay short: 24,860 kg → "24.9 t"; smaller numbers stay whole. */
+export function fmtBig(kg: number, unit: WeightUnit): string {
+  const v = toDisplayWeight(kg, unit)
+  if (v >= 10000) return unit === 'kg' ? `${trimNum(v / 1000, 1)} t` : `${trimNum(v / 1000, 1)}k lb`
+  return `${Math.round(v).toLocaleString('en-US')} ${unit}`
+}

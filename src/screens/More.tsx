@@ -5,11 +5,23 @@ import { Screen } from '../ui/Screen'
 import { Card, Label, List, Row, Segmented, Toggle } from '../ui/basics'
 import { Icon } from '../ui/Icon'
 import { bouncy, haptic, popItem, staggerParent } from '../ui/motion'
+import { Library } from './Exercises'
+import { HistoryList } from './History'
 
 export function More() {
   const s = useSettings()
   return (
     <Screen title="More">
+      <motion.div className="tiles" variants={staggerParent}>
+        {([['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />]] as const).map(([emoji, label, render]) => (
+          <motion.button key={label} type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.push(render) }}>
+            <span aria-hidden="true">{emoji}</span>{label}
+          </motion.button>
+        ))}
+        <motion.button type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.go('plans') }}>
+          <span aria-hidden="true">🗒️</span>Plans
+        </motion.button>
+      </motion.div>
       <Label>Look & feel</Label>
       <List>
         <Row
