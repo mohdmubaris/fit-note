@@ -217,3 +217,7 @@ export const MUSCLES: { id: Muscle; label: string; emoji: string }[] = [
   { id: 'full', label: 'Full body', emoji: '🧍' },
   { id: 'cardio', label: 'Cardio', emoji: '🫀' },
 ]
+
+/** Held for time instead of counted in reps. */
+const TIMED = new Set(['Plank', 'Side Plank', 'Wall Sit', 'Hollow Hold', 'Dead Hang', "Farmer's Carry", 'Battle Ropes'])
+export const isTimed = (ex: Pick<Exercise, 'name' | 'kind'>): boolean => ex.kind === 'stretch' || TIMED.has(ex.name)

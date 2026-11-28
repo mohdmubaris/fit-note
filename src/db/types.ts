@@ -47,6 +47,10 @@ export interface Workout extends Synced {
   /** Exercise ids in display order; equal `superset` group numbers are linked. */
   order: number[]
   supersets?: Record<number, number>
+  /** Rest seconds per exercise id. */
+  rests?: Record<number, number>
+  /** Notes per exercise id. */
+  exNotes?: Record<number, string>
 }
 
 export interface SetRow extends Synced {
@@ -60,6 +64,8 @@ export interface SetRow extends Synced {
   rpe?: number
   done: 0 | 1
   isPR?: 0 | 1
+  /** Warm-up set: never counts for volume or PRs. */
+  warm?: 1
   at: number
 }
 

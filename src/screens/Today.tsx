@@ -6,7 +6,9 @@ import { addWater, logWeight, setSteps } from '../db/actions'
 import { DAY, WEEKDAYS, dayKey, startOfDay, weekKeys } from '../logic/dates'
 import { currentStreak } from '../logic/streak'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
-import { fmtMl, fromDisplayWeight, toDisplayWeight, trimNum } from '../logic/units'
+import { fmtMl, fromDisplayWeight, lbToKg, toDisplayWeight, trimNum } from '../logic/units'
+import { activeWorkout, startPlanDay } from '../db/workouts'
+import type { Plan } from '../db/types'
 import { setSetting, useSettings, type Settings } from '../state/settings'
 import { nav } from '../state/nav'
 import { Screen } from '../ui/Screen'
@@ -21,6 +23,12 @@ import { bouncy, popItem, staggerParent } from '../ui/motion'
 
 type RingId = 'move' | 'workout' | 'steps' | 'water'
 type LogKind = 'water' | 'weight' | 'steps'
+
+/** Starts today's plan day (or returns to the workout already in progress). */
+async function startToday(plan: Plan, dayIndex: number, stepKg: number): Promise<void> {
+  if (!(await activeWorkout())) await startPlanDay(plan, dayIndex, stepKg)
+  nav.go('workout')
+}
 
 async function loadToday() {
   const sod = startOfDay()
@@ -136,7 +144,7 @@ export function Today() {
               <p className="sub" style={{ margin: '4px 0 16px' }}>
                 {day.items.length} exercises · ~{estimateMinutes(day)} min
               </p>
-              <Btn variant="primary" block onClick={() => nav.go('workout')}>
+              <Btn variant="primary" block onClick={() => void startToday(data.plan!, data.nextDay, s.weightUnit === 'lb' ? lbToKg(5) : 2.5)}>
                 <Icon name="play" size={18} stroke={2.2} /> Start
               </Btn>
             </>

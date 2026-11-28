@@ -9,7 +9,10 @@ import { bouncy, haptic, softSpring, spring } from './ui/motion'
 import { Today } from './screens/Today'
 import { Plans } from './screens/Plans'
 import { More } from './screens/More'
-import { Progress, Workout } from './screens/Placeholders'
+import { Progress } from './screens/Placeholders'
+import { Workout } from './screens/workout/Workout'
+import { RestPill } from './screens/workout/RestPill'
+import { useRest } from './state/rest'
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'today', label: 'Today', icon: 'today' },
@@ -25,6 +28,7 @@ export function App() {
   const s = useSettings()
   const { tab, stack } = useNav()
   const pushed = stack.length > 0
+  const resting = !!useRest()
 
   useEffect(() => {
     if (!s) return
@@ -118,7 +122,7 @@ export function App() {
       </LayoutGroup>
 
       <AnimatePresence>
-        {!pushed && tab !== 'workout' && (
+        {!pushed && tab !== 'workout' && !resting && (
           <motion.button
             key="fab" type="button" className="fab" aria-label="Start workout"
             initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0, rotate: 90 }}
@@ -130,6 +134,7 @@ export function App() {
         )}
       </AnimatePresence>
 
+      <RestPill />
       <ToastHost />
       <ConfettiHost />
     </MotionConfig>
