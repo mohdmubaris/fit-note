@@ -18,7 +18,7 @@ export function RestPill() {
     if (!r || left > 0 || fired.current === r.endsAt) return
     fired.current = r.endsAt
     haptic('success')
-    softChime()
+    if (localStorage.getItem('fitnote.restSound') !== '0') softChime()
     toast('💪', 'Rest done — go!')
     rest.stop()
   }, [r, left])

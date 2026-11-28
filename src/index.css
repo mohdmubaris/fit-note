@@ -547,3 +547,30 @@ html, body { overflow: hidden; }
 .tile span { font-size: 30px; line-height: 1.1; }
 .field { width: 100%; height: 48px; border-radius: 14px; background: var(--card-2); border: 0; outline: none; padding: 0 14px; font-size: 16px; color: var(--text); }
 .field:focus-visible, .note:focus-visible, .search:focus-within { outline: 2px solid var(--accent); outline-offset: 0; }
+
+/* ---------- Onboarding, water, body, lock ---------- */
+.onb { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; padding: calc(24px + var(--safe-t)) 16px calc(28px + var(--safe-b)); display: flex; flex-direction: column; max-width: 520px; margin: 0 auto; }
+.steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 26px; }
+.steps i { width: 28px; height: 5px; border-radius: 3px; background: var(--card-3); transition: background-color 0.3s var(--ease); }
+.steps i.on { background: var(--accent); }
+.opt { width: 100%; display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 20px; background: var(--card); border: 2px solid transparent; font: 600 17px var(--font); text-align: left; min-height: 72px; transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease); }
+.opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.opt > span:first-child { font-size: 30px; flex: none; }
+.opt small { display: block; font: 400 13.5px var(--font); color: var(--text-2); }
+.glasses { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 14px; }
+.glasses i { display: block; aspect-ratio: 0.8; border-radius: 6px 6px 10px 10px; background: var(--card-2); }
+.glasses i.on { background: var(--teal); box-shadow: 0 4px 12px color-mix(in srgb, var(--teal) 40%, transparent); }
+.photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.photo { position: relative; aspect-ratio: 0.75; border-radius: 16px; overflow: hidden; background: var(--card); display: grid; place-items: center; color: var(--text-3); }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo span { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 600 11px var(--font); }
+.photo.add { border: 2px dashed var(--sep); background: none; }
+.lock { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; }
+.pin-dots { display: flex; gap: 16px; height: 16px; }
+.pin-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--text-3); transition: background-color 0.15s, border-color 0.15s; }
+.pin-dots i.on { background: var(--accent); border-color: var(--accent); }
+.pinpad { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px; }
+.pinpad button { width: 76px; height: 76px; border-radius: 50%; background: var(--card-2); font: 600 28px var(--font-display); display: grid; place-items: center; }
+.pinpad button.ghost { background: none; color: var(--text-2); }
+.opt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.opt-pair .opt { padding: 14px; gap: 10px; }

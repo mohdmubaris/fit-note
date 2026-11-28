@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  BodyEntry, Exercise, Notice, Plan, SetRow, Setting, StepsEntry, WaterEntry, Widget, Workout,
+  BodyEntry, Exercise, Notice, Photo, Plan, SetRow, Setting, StepsEntry, WaterEntry, Widget, Workout,
 } from './types'
 import { SEED_EXERCISES } from './seed/exercises'
 
@@ -15,6 +15,7 @@ export class FitDB extends Dexie {
   settings!: Table<Setting, string>
   notices!: Table<Notice, number>
   widgets!: Table<Widget, number>
+  photos!: Table<Photo, number>
 
   constructor(name = 'fitnote') {
     super(name)
@@ -30,6 +31,8 @@ export class FitDB extends Dexie {
       notices: 'id, at',
       widgets: 'id, order',
     })
+    // v2: progress photos — kept on this device only, never synced or backed up.
+    this.version(2).stores({ photos: 'id, at' })
   }
 }
 

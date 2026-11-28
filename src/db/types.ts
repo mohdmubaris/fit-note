@@ -81,3 +81,4 @@ export interface StepsEntry extends Synced { day: string; steps: number }
 export interface Setting { key: string; value: unknown }
 export interface Notice { id: number; at: number; emoji: string; text: string; read: 0 | 1 }
 export interface Widget { id: number; order: number; kind: string; size: 's' | 'm' | 'l'; color?: string }
+export interface Photo { id: number; at: number; blob: Blob }

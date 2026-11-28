@@ -2,18 +2,26 @@ import { motion } from 'framer-motion'
 import { PALETTES, setSetting, useSettings, type Palette } from '../state/settings'
 import { nav } from '../state/nav'
 import { Screen } from '../ui/Screen'
-import { Card, Label, List, Row, Segmented, Toggle } from '../ui/basics'
+import { Card, Label, List, Row, Segmented } from '../ui/basics'
 import { Icon } from '../ui/Icon'
 import { bouncy, haptic, popItem, staggerParent } from '../ui/motion'
+import { fmtDuration } from '../logic/units'
+import { Body } from './Body'
+import { Water } from './Water'
+import { DailyGoals, DataScreen, PrivacyLock, WorkoutOptions } from './Settings'
 import { Library } from './Exercises'
 import { HistoryList } from './History'
+
+const TILES: [emoji: string, label: string, render: () => React.JSX.Element][] = [
+  ['⚖️', 'Body', () => <Body />], ['💧', 'Water', () => <Water />], ['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />],
+]
 
 export function More() {
   const s = useSettings()
   return (
     <Screen title="More">
       <motion.div className="tiles" variants={staggerParent}>
-        {([['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />]] as const).map(([emoji, label, render]) => (
+        {TILES.map(([emoji, label, render]) => (
           <motion.button key={label} type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.push(render) }}>
             <span aria-hidden="true">{emoji}</span>{label}
           </motion.button>
@@ -21,9 +29,18 @@ export function More() {
         <motion.button type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.go('plans') }}>
           <span aria-hidden="true">🗒️</span>Plans
         </motion.button>
+        <motion.button type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.go('progress') }}>
+          <span aria-hidden="true">📈</span>Progress
+        </motion.button>
       </motion.div>
-      <Label>Look & feel</Label>
+
+      <Label>Settings</Label>
       <List>
+        <Row
+          icon={<Icon name="dumbbell" size={18} />} color="var(--orange)" title="Workout options"
+          end={s ? `Rest ${fmtDuration(s.restSeconds)}` : ''} chevron onClick={() => nav.push(() => <WorkoutOptions />)}
+        />
+        <Row icon={<Icon name="today" size={18} />} color="var(--red)" title="Daily goals" chevron onClick={() => nav.push(() => <DailyGoals />)} />
         <Row
           icon={<Icon name="palette" size={18} />} color="var(--purple)" title="Appearance"
           end={s ? `${cap(s.theme)} · ${cap(s.palette)}` : ''} chevron onClick={() => nav.push(() => <Appearance />)}
@@ -34,18 +51,15 @@ export function More() {
         />
       </List>
 
-      <Label>Feedback</Label>
+      <Label>Data & privacy</Label>
       <List>
-        <Row
-          icon={<Icon name="dumbbell" size={18} />} color="var(--orange)" title="Haptics" sub="Light tick on taps"
-          end={<Toggle on={s?.haptics ?? true} label="Haptics" onChange={(on) => { void setSetting('haptics', on); localStorage.setItem('fitnote.haptics', on ? '1' : '0') }} />}
-        />
+        <Row icon={<Icon name="shield" size={18} />} color="var(--green)" title="Privacy lock" end={s?.pin ? 'On' : 'Off'} chevron onClick={() => nav.push(() => <PrivacyLock />)} />
+        <Row icon={<Icon name="data" size={18} />} color="var(--teal)" title="Backup & export" chevron onClick={() => nav.push(() => <DataScreen />)} />
       </List>
 
       <Label>About</Label>
       <List>
-        <Row icon={<Icon name="shield" size={18} />} color="var(--green)" title="Private by default" sub="No ads, no tracking. Data stays on this device." />
-        <Row icon={<Icon name="help" size={18} />} color="var(--teal)" title="Fit Note" end="0.1.0" />
+        <Row icon={<Icon name="help" size={18} />} color="var(--pink)" title="Fit Note" sub="No ads, no tracking. Data stays on this device." end="0.1.0" />
       </List>
     </Screen>
   )

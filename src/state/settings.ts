@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
+import type { PinRecord } from '../logic/pin'
 
 export const PALETTES = ['ember', 'ocean', 'aurora', 'forest', 'candy', 'lagoon', 'royal', 'azure', 'pure', 'mono'] as const
 export type Palette = (typeof PALETTES)[number]
@@ -22,6 +23,10 @@ export interface Settings {
   stepsGoal: number
   moveGoalKcal: number
   workoutGoalMin: number
+  /** Chime when the rest timer ends. */
+  restSound: boolean
+  /** App lock (salted hash only). */
+  pin: PinRecord | null
 }
 
 export const DEFAULTS: Settings = {
@@ -42,10 +47,12 @@ export const DEFAULTS: Settings = {
   stepsGoal: 8000,
   moveGoalKcal: 400,
   workoutGoalMin: 45,
+  restSound: true,
+  pin: null,
 }
 
 /** These stay on this device and are never synced. */
-export const DEVICE_ONLY: (keyof Settings)[] = ['theme', 'palette', 'style', 'haptics', 'hideNumbers']
+export const DEVICE_ONLY: (keyof Settings)[] = ['theme', 'palette', 'style', 'haptics', 'hideNumbers', 'pin']
 
 export async function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
   await db.settings.put({ key, value })

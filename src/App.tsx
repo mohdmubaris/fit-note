@@ -11,6 +11,8 @@ import { Plans } from './screens/Plans'
 import { More } from './screens/More'
 import { Progress } from './screens/Progress'
 import { Workout } from './screens/workout/Workout'
+import { Onboarding } from './screens/Onboarding'
+import { LockGate } from './ui/Lock'
 import { RestPill } from './screens/workout/RestPill'
 import { useRest } from './state/rest'
 
@@ -33,6 +35,10 @@ export function App() {
   useEffect(() => {
     if (!s) return
     applyLook(s)
+    try {
+      localStorage.setItem('fitnote.haptics', s.haptics ? '1' : '0')
+      localStorage.setItem('fitnote.restSound', s.restSound ? '1' : '0')
+    } catch { /* private mode */ }
     if (s.theme !== 'system') return
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const on = () => applyLook(s)
@@ -49,6 +55,8 @@ export function App() {
         <i className="blob b1" /><i className="blob b2" /><i className="blob b3" /><i className="blob b4" />
       </div>
 
+      <LockGate pin={s?.pin ?? null} />
+      {s && !s.onboarded ? <div className="app"><main className="main"><Onboarding /></main></div> : <>
       <div className="app">
         <LayoutGroup id="side">
           <nav className="sidebar" aria-label="Main">
@@ -139,6 +147,7 @@ export function App() {
       </AnimatePresence>
 
       <RestPill />
+      </>}
       <ToastHost />
       <ConfettiHost />
     </MotionConfig>
