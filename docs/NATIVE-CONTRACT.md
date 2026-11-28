@@ -91,6 +91,22 @@ or as deep links `fitnote://action/<name>`.
 iOS: HealthKit (needs the HealthKit capability — may need a paid Apple Developer account to sign).
 Android: Health Connect. Everything is optional; the app works fully without it.
 
+## 4b. Plugin `FitSteps` — step counting from the phone itself (and Apple Watch through Health)
+
+| Method | Args | Returns | Notes |
+|---|---|---|---|
+| `isAvailable` | — | `{ available: boolean }` | Does this device have a step counter? |
+| `requestAccess` | — | `{ granted: boolean }` | iOS: Motion & Fitness prompt. Android: `ACTIVITY_RECOGNITION` runtime permission (API 29+). |
+| `today` | — | `{ steps: number, distanceM?: number, floors?: number, source: 'pedometer' \| 'health' }` | Steps since local midnight. When Health is connected and authorised, prefer its total (it merges iPhone + Apple Watch / phone + watch without double counting); otherwise the device pedometer. |
+| `start` | — | `{ ok: boolean }` | Begin a live session (a walk or run): emits `steps` events while the app is running. |
+| `stop` | — | `{ steps: number, distanceM?: number }` | End the session and return its totals. |
+
+Event: `steps` with `{ steps: number, distanceM?: number, cadence?: number }` — counts **since `start`**, at most about once a second.
+
+- **iOS:** `CMPedometer` (`queryPedometerData` from midnight for `today`, `startUpdates(from:)` for live). Needs `NSMotionUsageDescription`. No paid account needed. Apple Watch steps arrive through HealthKit (`FitHealth` connected) — the watch itself is not addressed directly.
+- **Android:** `Sensor.TYPE_STEP_COUNTER` (cumulative since boot: keep a per-day baseline in SharedPreferences and handle reboot / counter reset), `ACTIVITY_RECOGNITION` permission. When Health Connect is connected, `today` prefers it.
+- Everything is optional and fail-soft: no sensor or no permission → `available:false` / `granted:false`, never a crash.
+
 ## 5. Surfaces
 
 - **iPhone widgets (WidgetKit):** Rings (S/M), Next workout + Start (M), Rest timer (S), Water + quick add (S), Streak (S/M), Weight trend (M); Lock Screen accessory versions of rings, rest, water, streak. iOS 17 interactive buttons: `+ water`, `set:done`. iOS 18 controls: Start workout, Log water.

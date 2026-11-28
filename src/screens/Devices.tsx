@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addWater } from '../db/actions'
-import { FitWidgets, currentSummary, desktop, healthAvailable, healthOn, importHealth, isNative, platform, pushSummary, setHealthOn, FitHealth } from '../platform/bridge'
+import { FitWidgets, currentSummary, desktop, enableSteps, healthAvailable, healthOn, importHealth, isNative, platform, pushSummary, setHealthOn, setStepsOn, stepsAvailable, stepsOn, FitHealth } from '../platform/bridge'
 import { fmtDuration, fmtMl } from '../logic/units'
 import { rest, useNow, useRest } from '../state/rest'
 import { Screen } from '../ui/Screen'
@@ -79,7 +79,9 @@ export function WidgetCheck() {
 export function HealthScreen() {
   const [available, setAvailable] = useState<boolean | null>(null)
   const [on, setOn] = useState(healthOn())
-  useEffect(() => { void healthAvailable().then(setAvailable) }, [])
+  const [stepSensor, setStepSensor] = useState(false)
+  const [counting, setCounting] = useState(stepsOn())
+  useEffect(() => { void healthAvailable().then(setAvailable); void stepsAvailable().then(setStepSensor) }, [])
   const name = platform === 'ios' ? 'Apple Health' : 'Health Connect'
 
   const connect = async (next: boolean) => {
@@ -105,6 +107,21 @@ export function HealthScreen() {
               : 'Optional. Fit Note works fully without it.'}
         </p>
       </Card>
+      <Label>Step counting</Label>
+      <List>
+        <Row
+          emoji="👣" title="Count steps with this phone"
+          sub={!isNative ? 'In the iPhone and Android apps' : stepSensor ? (counting ? 'On — your Steps ring fills by itself' : 'Uses the motion sensor, no GPS') : 'This device has no step sensor'}
+          end={isNative && stepSensor ? (
+            <Toggle
+              on={counting} label="Count steps with this phone"
+              onChange={(v) => { if (!v) { setStepsOn(false); setCounting(false); return } void enableSteps().then((ok) => { setCounting(ok); toast(ok ? '👣' : '🔒', ok ? 'Step counting is on' : 'Motion access was not allowed') }) }}
+            />
+          ) : undefined}
+        />
+        <Row emoji="⌚" title="Apple Watch and other watches" sub={`Steps from a watch arrive through ${platform === 'ios' ? 'Apple Health' : 'Health Connect'} — connect it below`} />
+      </List>
+
       <Label>What is shared</Label>
       <List>
         <Row emoji="👣" title="Reads steps" sub="Fills your Steps ring automatically" />

@@ -105,6 +105,7 @@ describe('actions from widgets, tiles and links', () => {
     expect(parseAction('rest:-15')).toEqual({ type: 'rest', delta: -15 })
     expect(parseAction('rest:skip')).toEqual({ type: 'restSkip' })
     expect(parseAction('set:done')).toEqual({ type: 'setDone' })
+    expect(parseAction('clock:toggle')).toEqual({ type: 'clockToggle' })
     expect(parseAction('open:water')).toEqual({ type: 'open', screen: 'water' })
     expect(parseAction('fitnote://action/water:500')).toEqual({ type: 'water', ml: 500 })
   })

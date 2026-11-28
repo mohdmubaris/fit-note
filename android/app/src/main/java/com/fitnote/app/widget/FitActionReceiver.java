@@ -28,11 +28,12 @@ public class FitActionReceiver extends BroadcastReceiver {
     public static void handle(Context c, String action) {
         if (action == null) return;
         if (REST_END.equals(action)) {
-            RestNotifier.onEnd(c);
+            TimerNotifier.onRestEnd(c);
             return;
         }
         if (!FitStore.isValidAction(action)) return;
-        if (action.startsWith("rest:")) RestNotifier.adjust(c, action);
+        if (action.startsWith("rest:")) TimerNotifier.adjustRest(c, action);
+        if ("clock:toggle".equals(action)) TimerNotifier.toggleClock(c);
         FitWidgetsPlugin.dispatch(c, action);
         if (action.startsWith("water:")) {
             try {

@@ -11,6 +11,7 @@ import { KeypadSheet } from '../ui/Keypad'
 import { Roll } from '../ui/numbers'
 import { Ring } from '../ui/Ring'
 import { haptic, softSpring } from '../ui/motion'
+import { timerStart, timerStop } from '../platform/bridge'
 import { Stepper } from './workout/Workout'
 
 export function OneRmCalc() {
@@ -65,11 +66,25 @@ export function IntervalTimer() {
     if (!st) { last.current = ''; return }
     const key = `${st.phase}-${st.round}`
     if (last.current && last.current !== key) { softChime(); haptic('success') }
+    if (last.current !== key) {
+      if (st.phase === 'done') timerStop('interval')
+      else {
+        const len = st.phase === 'prepare' ? config.prepare : st.phase === 'work' ? config.work : config.rest
+        timerStart({
+          id: 'interval', mode: 'down', title: PHASE[st.phase].label, emoji: st.phase === 'rest' ? '😮‍💨' : '⚡',
+          subtitle: st.round > 0 ? `Round ${st.round} of ${config.rounds}` : `${config.rounds} rounds`,
+          color: st.phase === 'rest' ? '#64D2FF' : '#FF453A', endsAt: Date.now() + st.left * 1000, total: len,
+        })
+      }
+    }
     last.current = key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st])
 
+  useEffect(() => () => timerStop('interval'), [])
+
   const set = (patch: Partial<IntervalConfig>) => { haptic(); setConfig({ ...config, ...patch }) }
-  const stop = () => { setStartedAt(null); setPausedAt(null) }
+  const stop = () => { setStartedAt(null); setPausedAt(null); timerStop('interval') }
   const toggle = () => {
     haptic()
     if (startedAt === null) { setStartedAt(Date.now()); setPausedAt(null) } else if (pausedAt === null) setPausedAt(Date.now())

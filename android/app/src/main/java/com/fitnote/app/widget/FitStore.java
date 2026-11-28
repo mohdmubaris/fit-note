@@ -24,7 +24,7 @@ public final class FitStore {
 
     /** the only action strings native accepts (contract §3) */
     private static final Pattern ACTION = Pattern.compile(
-        "^(start|set:done|water:\\d{1,5}|weight:\\d{1,3}(\\.\\d{1,2})?|rest:(\\+15|-15|skip)|open:(workout|water|progress))$");
+        "^(start|set:done|water:\\d{1,5}|weight:\\d{1,3}(\\.\\d{1,2})?|rest:(\\+15|-15|skip)|clock:toggle|open:(workout|water|progress))$");
 
     public static boolean isValidAction(String a) {
         return a != null && ACTION.matcher(a).matches();

@@ -13,7 +13,7 @@ import { PLATES, platesPerSide, warmupSets } from '../../logic/plates'
 import { epley1RM } from '../../logic/pr'
 import { clockUsed, volumeKg, workoutElapsedMs } from '../../logic/workoutMath'
 import { cleanGroups, groupOf, supersetNext, toggleLink } from '../../logic/superset'
-import { exportWorkoutToHealth } from '../../platform/bridge'
+import { exportWorkoutToHealth, watchSteps, type StepReading } from '../../platform/bridge'
 import { renderShareCard, shareImage } from '../../platform/share'
 import {
   fmtDistance, fmtDuration, fromDisplayDistance, fromDisplayWeight, lbToKg, toDisplayDistance, toDisplayWeight, trimNum,
@@ -34,6 +34,8 @@ import { ExerciseThumb } from '../../ui/ExerciseDemo'
 import { WorkoutDetail } from '../History'
 
 type Mode = 'reps' | 'time' | 'cardio'
+/** Exercises where the phone's step counter is useful. */
+const STEP_EXERCISES = new Set(['Walking', 'Incline Walk', 'Running', 'Treadmill Run', 'Hiking', 'Sprints'])
 export const modeOf = (s: SetRow): Mode => (s.meters != null ? 'cardio' : s.seconds != null ? 'time' : 'reps')
 const stepKgOf = (s: Settings) => (s.weightUnit === 'lb' ? lbToKg(5) : 2.5)
 
@@ -223,6 +225,15 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
   const [confirm, setConfirm] = useState<'discard' | 'remove' | null>(null)
   const [busy, setBusy] = useState(false)
   const logRef = useRef<() => void>(() => {})
+  const [walk, setWalk] = useState<StepReading | null>(null)
+  const onFoot = (exs ?? []).some((e) => !!e && STEP_EXERCISES.has(e.name))
+  const clockOn = w.clockStart != null
+
+  // Count steps from the phone while the clock runs on a walk, run or hike.
+  useEffect(() => {
+    if (!onFoot || !clockOn) return
+    return watchSteps(setWalk)
+  }, [onFoot, clockOn])
 
   // "Set done" from a widget, the lock screen or a notification.
   useEffect(() => {
@@ -412,6 +423,12 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
                         <Chip color="var(--teal)" onClick={() => { setKg(prevSet.kg ?? 0); void updateSet(curSet.id, { reps: prevSet.reps }) }}>↺ Same as last</Chip>
                       )}
                       {[5, 6, 8, 10, 12, 15].map((n) => <Chip key={n} on={curSet.reps === n} onClick={() => patch({ reps: n })}>{n}</Chip>)}
+                    </div>
+                  )}
+                  {mode === 'cardio' && walk && walk.steps > 0 && (
+                    <div className="hint teal" style={{ margin: '8px 0 0' }}>
+                      👣 {walk.steps.toLocaleString()} steps{walk.distanceM ? ` · ${fmtDistance(walk.distanceM, s.distanceUnit)}` : ''} counted by your phone
+                      {walk.distanceM && !(curSet.meters ?? 0) ? <Btn sm style={{ marginLeft: 8 }} onClick={() => patch({ meters: Math.round(walk.distanceM!) })}>Use</Btn> : null}
                     </div>
                   )}
                   <div className="hint" style={{ margin: '8px 0 12px' }}>

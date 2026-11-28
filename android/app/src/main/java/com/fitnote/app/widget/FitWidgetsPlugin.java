@@ -11,6 +11,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * JavaScript bridge: window.Capacitor.Plugins.FitWidgets (docs/NATIVE-CONTRACT.md §1).
@@ -101,7 +102,8 @@ public class FitWidgetsPlugin extends Plugin {
     public static void dispatch(Context c, String action) {
         if (!FitStore.isValidAction(action)) return;
         FitWidgetsPlugin p = live.get();
-        boolean rest = action.startsWith("rest:");
+        // timer buttons are pressed while the app sits in the background: hand them over right away
+        boolean rest = action.startsWith("rest:") || "set:done".equals(action) || "clock:toggle".equals(action);
         if (p != null && p.getBridge() != null && (p.resumed || rest)) {
             p.emit(action);
         } else {
@@ -163,18 +165,19 @@ public class FitWidgetsPlugin extends Plugin {
         if (queued.length() > 0) FitWidgetProviders.refreshAll(getContext());
     }
 
+    /** contract §1: the rest timer is the live timer with id "rest", counting down */
     @PluginMethod
     public void startRest(PluginCall call) {
         boolean ok = false;
         try {
-            long endsAt = (long) call.getData().optDouble("endsAt", 0);
-            int total = (int) Math.round(call.getData().optDouble("total", 0));
-            String title = call.getString("title", "Rest");
-            if (endsAt > System.currentTimeMillis()) {
-                ok = RestNotifier.start(getContext(), endsAt, total, title);
-            } else {
-                RestNotifier.stop(getContext());
-            }
+            JSONObject spec = new JSONObject();
+            spec.put("id", TimerNotifier.REST);
+            spec.put("mode", "down");
+            spec.put("title", call.getString("title", "Rest"));
+            spec.put("color", "#64D2FF");
+            spec.put("endsAt", call.getData().optDouble("endsAt", 0));
+            spec.put("total", call.getData().optDouble("total", 0));
+            ok = TimerNotifier.start(getContext(), spec);
         } catch (Exception ignored) {}
         JSObject r = new JSObject();
         r.put("ok", ok);
@@ -184,10 +187,37 @@ public class FitWidgetsPlugin extends Plugin {
     @PluginMethod
     public void stopRest(PluginCall call) {
         try {
-            RestNotifier.stop(getContext());
+            TimerNotifier.stop(getContext(), TimerNotifier.REST);
         } catch (Exception ignored) {}
         JSObject r = new JSObject();
         r.put("ok", true);
+        call.resolve(r);
+    }
+
+    /** contract §1b: any timer ("rest" | "workout" | "interval"); the same id again updates it in place */
+    @PluginMethod
+    public void startTimer(PluginCall call) {
+        boolean ok = false;
+        try {
+            ok = TimerNotifier.start(getContext(), call.getData());
+        } catch (Exception ignored) {}
+        JSObject r = new JSObject();
+        r.put("ok", ok);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void stopTimer(PluginCall call) {
+        boolean ok = false;
+        try {
+            String id = call.getString("id", "");
+            if (TimerNotifier.isValidId(id)) {
+                TimerNotifier.stop(getContext(), id);
+                ok = true;
+            }
+        } catch (Exception ignored) {}
+        JSObject r = new JSObject();
+        r.put("ok", ok);
         call.resolve(r);
     }
 }

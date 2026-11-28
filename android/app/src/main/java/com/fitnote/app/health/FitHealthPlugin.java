@@ -398,6 +398,41 @@ public class FitHealthPlugin extends Plugin {
         });
     }
 
+    // ───────── for FitSteps: today's steps from Health Connect, when connected and allowed ─────────
+    public interface StepsCallback {
+        /** steps since local midnight, or null when Health Connect is missing / not permitted / failed */
+        void done(Long steps);
+    }
+
+    public static void stepsToday(android.content.Context context, StepsCallback cb) {
+        try {
+            if (HealthConnectClient.getSdkStatus(context, PROVIDER) != HealthConnectClient.SDK_AVAILABLE) {
+                cb.done(null);
+                return;
+            }
+            final HealthConnectClient client = HealthConnectClient.getOrCreate(context, PROVIDER);
+            Instant start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant();
+            final TimeRangeFilter today = TimeRangeFilter.between(start, Instant.now().plusSeconds(1));
+            granted(client, (have, error) -> {
+                if (have == null || !have.contains(READ_STEPS)) {
+                    cb.done(null);
+                    return;
+                }
+                aggregate(client, StepsRecord.COUNT_TOTAL, today, (res, err) -> {
+                    Long steps = null;
+                    try {
+                        steps = res == null ? null : res.get(StepsRecord.COUNT_TOTAL);
+                    } catch (Throwable ignored) {}
+                    cb.done(steps);
+                });
+            });
+        } catch (Throwable t) {
+            try {
+                cb.done(null);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     // ───────── building records without depending on one exact constructor signature ─────────
     /** Metadata.manualEntry(device = null) */
     private static Object manualMetadata() throws Exception {

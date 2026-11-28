@@ -2,7 +2,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { liveQuery } from 'dexie'
 import { db } from '../db/db'
 import { addWater, logWeight, setSteps } from '../db/actions'
-import { activeWorkout, live, startPlanDay } from '../db/workouts'
+import { activeWorkout, live, startPlanDay, toggleClock } from '../db/workouts'
+import { workoutElapsedMs } from '../logic/workoutMath'
+import { fmtDuration } from '../logic/units'
 import { DAY, dayKey, startOfDay, weekKeys } from '../logic/dates'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
 import { currentStreak } from '../logic/streak'
@@ -24,7 +26,32 @@ interface FitWidgetsPlugin {
   takeActions(): Promise<{ actions: string[] }>
   startRest(o: { endsAt: number; total: number; title: string }): Promise<{ ok: boolean }>
   stopRest(): Promise<{ ok: boolean }>
+  startTimer(o: LiveTimer): Promise<{ ok: boolean }>
+  stopTimer(o: { id: LiveTimer['id'] }): Promise<{ ok: boolean }>
   addListener(event: 'fitAction', cb: (e: { action: string }) => void): Promise<PluginListenerHandle>
+}
+/** A timer shown outside the app: Dynamic Island / Lock Screen on iPhone, ongoing notification on Android (contract §1b). */
+export interface LiveTimer {
+  id: 'rest' | 'workout' | 'interval'
+  mode: 'down' | 'up'
+  title: string
+  subtitle?: string
+  emoji?: string
+  color?: string
+  endsAt?: number
+  total?: number
+  startedAt?: number
+  paused?: boolean
+  pausedText?: string
+}
+export interface StepReading { steps: number; distanceM?: number; cadence?: number }
+interface FitStepsPlugin {
+  isAvailable(): Promise<{ available: boolean }>
+  requestAccess(): Promise<{ granted: boolean }>
+  today(): Promise<{ steps: number; distanceM?: number; floors?: number; source: 'pedometer' | 'health' }>
+  start(): Promise<{ ok: boolean }>
+  stop(): Promise<StepReading>
+  addListener(event: 'steps', cb: (e: StepReading) => void): Promise<PluginListenerHandle>
 }
 interface FitHealthPlugin {
   isAvailable(): Promise<{ available: boolean }>
@@ -50,6 +77,7 @@ export const platform = Capacitor.getPlatform() as 'ios' | 'android' | 'web'
 export const desktop: DesktopApi | undefined = (globalThis as { fitDesktop?: DesktopApi }).fitDesktop
 export const FitWidgets = registerPlugin<FitWidgetsPlugin>('FitWidgets')
 export const FitHealth = registerPlugin<FitHealthPlugin>('FitHealth')
+export const FitSteps = registerPlugin<FitStepsPlugin>('FitSteps')
 
 /** Native calls must never break the app: a missing plugin or old build just resolves to undefined. */
 async function safe<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -122,6 +150,7 @@ export async function handleAction(raw: string): Promise<boolean> {
     case 'weight': await logWeight(a.kg); toast('⚖️', 'Weight logged'); break
     case 'rest': rest.add(a.delta); break
     case 'restSkip': rest.stop(); break
+    case 'clockToggle': { const w = await activeWorkout(); if (w) await toggleClock(w); break }
     case 'setDone': nav.go('workout'); window.dispatchEvent(new CustomEvent('fit:set-done')); break
     case 'open': nav.go(a.screen === 'progress' ? 'progress' : a.screen === 'workout' ? 'workout' : 'today'); break
   }
@@ -131,6 +160,54 @@ export async function handleAction(raw: string): Promise<boolean> {
 async function drainActions(): Promise<void> {
   const res = await safe(() => FitWidgets.takeActions())
   for (const a of res?.actions ?? []) await handleAction(a)
+}
+
+// ---------------------------------------------------------------- live timers
+
+/** Shows or updates a timer outside the app. Does nothing on the web. */
+export function timerStart(t: LiveTimer): void { void safe(() => FitWidgets.startTimer(t)) }
+export function timerStop(id: LiveTimer['id']): void { void safe(() => FitWidgets.stopTimer({ id })) }
+
+// ---------------------------------------------------------------- steps
+
+const STEPS_KEY = 'fitnote.steps'
+export const stepsOn = (): boolean => { try { return localStorage.getItem(STEPS_KEY) === '1' } catch { return false } }
+export function setStepsOn(on: boolean): void { try { localStorage.setItem(STEPS_KEY, on ? '1' : '0') } catch { /* private mode */ } }
+
+export async function stepsAvailable(): Promise<boolean> {
+  return (await safe(() => FitSteps.isAvailable()))?.available ?? false
+}
+
+/** Asks for the motion permission and switches automatic step counting on. */
+export async function enableSteps(): Promise<boolean> {
+  const ok = (await safe(() => FitSteps.requestAccess()))?.granted ?? false
+  setStepsOn(ok)
+  if (ok) await importSteps()
+  return ok
+}
+
+/** Copies today's step count from the phone into the Steps ring (never lowers what is already there). */
+export async function importSteps(): Promise<number | undefined> {
+  if (!stepsOn()) return undefined
+  const t = await safe(() => FitSteps.today())
+  if (!t || !(t.steps > 0)) return undefined
+  const mine = (await db.steps.where('day').equals(dayKey()).first())?.steps ?? 0
+  if (Math.round(t.steps) > mine) await setSteps(Math.round(t.steps))
+  return t.steps
+}
+
+/** Live step counting for a walk or run. Returns a function that ends the session. */
+export function watchSteps(cb: (r: StepReading) => void): () => void {
+  if (!isNative || !stepsOn()) return () => {}
+  let handle: PluginListenerHandle | undefined
+  let ended = false
+  void safe(() => FitSteps.addListener('steps', cb)).then((h) => { if (ended) void h?.remove(); else handle = h })
+  void safe(() => FitSteps.start())
+  return () => {
+    ended = true
+    void handle?.remove()
+    void safe(() => FitSteps.stop())
+  }
 }
 
 // ---------------------------------------------------------------- health
@@ -196,6 +273,21 @@ export function initBridge(): void {
   })
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void applySchedule().catch(() => {}) })
 
+  // Workout clock → Dynamic Island / Lock Screen / ongoing notification.
+  liveQuery(() => activeWorkout().then((w) => w ?? null)).subscribe({
+    next: (w) => {
+      if (!w || (w.clockStart == null && !w.clockMs)) { timerStop('workout'); return }
+      const running = w.clockStart != null
+      timerStart({
+        id: 'workout', mode: 'up', title: w.name, emoji: '🏋️', color: '#30D158',
+        startedAt: running ? w.clockStart! - (w.clockMs ?? 0) : undefined,
+        paused: !running,
+        pausedText: running ? undefined : fmtDuration(workoutElapsedMs(w, Date.now()) / 1000),
+      })
+    },
+    error: () => {},
+  })
+
   if (!isNative) return
 
   void import('@capacitor/haptics').then(({ Haptics, ImpactStyle, NotificationType }) => {
@@ -208,7 +300,7 @@ export function initBridge(): void {
       if (!nav.pop() && !nav.home()) void App.minimizeApp()
     })
     void App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) { void drainActions(); void importHealth() } else pushSummary()
+      if (isActive) { void drainActions(); void importHealth(); void importSteps() } else pushSummary()
     })
     // fitnote:// links are turned into actions natively (queued or sent as `fitAction`),
     // so they are deliberately not handled again here.
@@ -217,5 +309,6 @@ export function initBridge(): void {
   void safe(() => FitWidgets.addListener('fitAction', (e) => void handleAction(e.action)))
   void drainActions()
   void importHealth()
+  void importSteps()
 
 }

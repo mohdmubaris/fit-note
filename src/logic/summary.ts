@@ -68,6 +68,7 @@ export type Action =
   | { type: 'rest'; delta: number }
   | { type: 'restSkip' }
   | { type: 'setDone' }
+  | { type: 'clockToggle' }
   | { type: 'open'; screen: 'workout' | 'water' | 'progress' }
 
 /**
@@ -78,6 +79,7 @@ export function parseAction(raw: string): Action | null {
   const s = raw.trim().replace(/^fitnote:\/\/action\//i, '')
   if (s === 'start') return { type: 'start' }
   if (s === 'set:done') return { type: 'setDone' }
+  if (s === 'clock:toggle') return { type: 'clockToggle' }
   if (s === 'rest:skip') return { type: 'restSkip' }
   const [head, arg = ''] = s.split(':')
   if (!/^[+-]?\d+(\.\d+)?$/.test(arg) && head !== 'open') return null
