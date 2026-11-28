@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AnimatePresence, motion } from 'framer-motion'
 import { db } from '../../db/db'
@@ -12,6 +12,9 @@ import { estimateMinutes, nextDayIndex } from '../../logic/nextDay'
 import { PLATES, platesPerSide, warmupSets } from '../../logic/plates'
 import { epley1RM } from '../../logic/pr'
 import { volumeKg } from '../../logic/workoutMath'
+import { cleanGroups, groupOf, supersetNext, toggleLink } from '../../logic/superset'
+import { exportWorkoutToHealth } from '../../platform/bridge'
+import { renderShareCard, shareImage } from '../../platform/share'
 import {
   fmtDistance, fmtDuration, fromDisplayDistance, fromDisplayWeight, lbToKg, toDisplayDistance, toDisplayWeight, trimNum,
 } from '../../logic/units'
@@ -56,6 +59,25 @@ export function Workout() {
   const [summary, setSummary] = useState<SummaryView | null>(null)
   const [note, setNote] = useState('')
 
+  const share = async () => {
+    if (!summary || !s) return
+    try {
+      const blob = await renderShareCard({
+        title: summary.name,
+        date: new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }),
+        stats: [
+          { label: 'Duration', value: fmtDuration(summary.seconds) },
+          { label: 'Volume', value: `${Math.round(toDisplayWeight(summary.volumeKg, s.weightUnit)).toLocaleString()} ${s.weightUnit}` },
+          { label: 'Sets', value: String(summary.sets) },
+          { label: 'Burned', value: `${summary.kcal} kcal` },
+        ],
+        prs: summary.prs.map((p) => `${p.name} — ${p.text}`),
+      })
+      const how = await shareImage(blob, 'fit-note-workout.png', `${summary.name} done 💪`)
+      if (how === 'saved') toast('🖼️', 'Image saved')
+    } catch { toast('⚠️', "Couldn't make the image") }
+  }
+
   const closeSummary = () => {
     if (summary && note.trim()) void db.workouts.update(summary.workoutId, { notes: note.trim(), mt: Date.now() })
     setSummary(null)
@@ -98,7 +120,10 @@ export function Workout() {
               </>
             )}
             <textarea className="note" style={{ marginTop: 14 }} placeholder="📝 Add a note…" aria-label="Workout note" value={note} onChange={(e) => setNote(e.target.value)} />
-            <Btn variant="primary" block style={{ marginTop: 14 }} onClick={closeSummary}>Done</Btn>
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <Btn style={{ flex: 1 }} onClick={() => void share()}>Share</Btn>
+              <Btn variant="primary" style={{ flex: 2 }} onClick={closeSummary}>Done</Btn>
+            </div>
           </>
         )}
       </Sheet>
@@ -196,6 +221,14 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
   const [tool, setTool] = useState<'plates' | 'note' | null>(null)
   const [confirm, setConfirm] = useState<'discard' | 'remove' | null>(null)
   const [busy, setBusy] = useState(false)
+  const logRef = useRef<() => void>(() => {})
+
+  // "Set done" from a widget, the lock screen or a notification.
+  useEffect(() => {
+    const on = () => logRef.current()
+    window.addEventListener('fit:set-done', on)
+    return () => window.removeEventListener('fit:set-done', on)
+  }, [])
 
   const byEx = useMemo(() => {
     const m = new Map<number, SetRow[]>()
@@ -240,9 +273,12 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
     try {
       const pr = await completeSet(curSet)
       if (pr) { celebrate(); toast('🏆', `New PR on ${ex.name} 💪`) } else haptic('success')
-      if (s.autoRest && mode !== 'cardio' && rest_ > 0) rest.start(rest_)
+      // Inside a superset: go straight to the next exercise, rest only after the round.
+      const link = supersetNext(w.order, w.supersets, cur, (id) => (id === cur ? exSets.some((x) => !x.done && x.id !== curSet.id) : hasUndone(id)))
+      if (s.autoRest && mode !== 'cardio' && rest_ > 0 && link.rest) rest.start(rest_)
       setSel(null)
-      if (!exSets.some((x) => !x.done && x.id !== curSet.id)) {
+      if (link.next != null) setCurEx(link.next)
+      else if (!exSets.some((x) => !x.done && x.id !== curSet.id)) {
         const next = w.order.find((id) => id !== cur && hasUndone(id))
         if (next != null) setCurEx(next)
         else { setCurEx(cur); toast('✅', 'All sets done — finish when ready') }
@@ -250,11 +286,22 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
     } finally { setBusy(false) }
   }
 
+  logRef.current = () => void log()
+
+  const linked = cur != null ? groupOf(w.order, w.supersets, cur) : []
+  const link = () => {
+    if (cur == null) return
+    const next = cleanGroups(w.order, toggleLink(w.order, w.supersets, cur))
+    void db.workouts.update(w.id, { supersets: next, mt: Date.now() })
+    toast('🔗', next[cur] != null ? 'Linked with the next exercise' : 'Superset removed')
+  }
+
   const finish = async () => {
     haptic('success')
     rest.stop()
     const sum = await finishWorkout(w, bodyKg)
     if (!sum) { toast('👋', 'Nothing logged — workout discarded'); return }
+    exportWorkoutToHealth({ start: w.startedAt, end: Date.now(), kcal: sum.kcal, name: w.name, cardio: exs.every((e) => e?.kind === 'cardio') })
     celebrate()
     const byId = new Map(exs.filter((e): e is Exercise => !!e).map((e) => [e.id, e]))
     onFinished({
@@ -399,6 +446,7 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
               : <ToolBtn emoji="⏱" label={fmtDuration(rest_)} onClick={() => setKp({ title: 'Rest time', unit: 'sec', decimals: 0, initial: rest_, apply: (v) => void db.workouts.update(w.id, { rests: { ...w.rests, [cur]: Math.round(v) }, mt: Date.now() }) })} />}
             <ToolBtn emoji="🔁" label="Swap" onClick={() => setPicker('swap')} />
             <ToolBtn emoji="📝" label={w.exNotes?.[cur] ? 'Note ✓' : 'Note'} onClick={() => setTool('note')} />
+            {w.order.length > 1 && <ToolBtn emoji="🔗" label={linked.length > 1 ? 'Linked' : 'Superset'} onClick={link} />}
             <ToolBtn emoji="🗑️" label="Remove" onClick={() => setConfirm('remove')} />
           </Rise>
 
@@ -411,7 +459,7 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
               if (!e) return null
               return (
                 <Row
-                  key={id} emoji={e.emoji} title={e.name} sub={`${d} of ${mine.length} sets${mine[0] ? ` · ${setText(mine[0], s)}` : ''}`}
+                  key={id} emoji={e.emoji} title={e.name} sub={`${linked.includes(id) && linked.length > 1 ? '🔗 Superset · ' : ''}${d} of ${mine.length} sets${mine[0] ? ` · ${setText(mine[0], s)}` : ''}`}
                   end={d === mine.length && d > 0 ? <span style={{ color: 'var(--green)' }}><Icon name="check" size={20} stroke={2.8} /></span> : undefined}
                   chevron onClick={() => { setCurEx(id); setSel(null) }}
                 />
@@ -504,7 +552,7 @@ const PLATE_LOOK: Record<number, [height: number, color: string]> = {
   10: [72, 'var(--green)'], 5: [58, '#f2f2f7'], 2.5: [46, '#8e8e93'], 1.25: [38, '#8e8e93'],
 }
 
-function PlatesSheet({ open, onClose, target, unit, canAdd, onAdd }: {
+export function PlatesSheet({ open, onClose, target, unit, canAdd, onAdd }: {
   open: boolean
   onClose: () => void
   target: number

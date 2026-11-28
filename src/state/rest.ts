@@ -29,6 +29,23 @@ export const rest = {
     set({ endsAt, total: Math.max(state.total + seconds, 1) })
   },
   stop(): void { set(null) },
+  get(): Rest | null { return state },
+}
+
+/** Calls back on every start / change / stop of the rest timer. */
+export function onRestChange(cb: (r: Rest | null) => void): () => void {
+  const f = () => cb(state)
+  subs.add(f)
+  return () => subs.delete(f)
+}
+
+// Another window (the desktop bubble) changed the timer.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return
+    state = read()
+    subs.forEach((f) => f())
+  })
 }
 
 export function useRest(): Rest | null {

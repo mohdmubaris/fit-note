@@ -20,9 +20,15 @@ export const popItem: Variants = {
   show: { opacity: 1, scale: 1, transition: bouncy },
 }
 
-export function haptic(kind: 'tick' | 'success' = 'tick'): void {
+type HapticKind = 'tick' | 'success'
+let nativeHaptic: ((kind: HapticKind) => void) | null = null
+/** Lets the phone apps use real haptics instead of navigator.vibrate. */
+export function setHapticImpl(fn: (kind: HapticKind) => void): void { nativeHaptic = fn }
+
+export function haptic(kind: HapticKind = 'tick'): void {
   try {
     if (localStorage.getItem('fitnote.haptics') === '0') return
+    if (nativeHaptic) { nativeHaptic(kind); return }
     navigator.vibrate?.(kind === 'success' ? [12, 40, 18] : 10)
   } catch { /* not supported */ }
 }

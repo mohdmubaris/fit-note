@@ -1,0 +1,143 @@
+# Builds the Android app on GitHub (no Android Studio needed on your PC).
+# Run it: GitHub → Actions → "Build Android APK" → Run workflow. Download the APK from the run's "Artifacts".
+# Always a RELEASE build (R8 minify, not debuggable). With the ANDROID_KEYSTORE_* secrets it is signed with
+# your private key and an .aab for Google Play is built too; without them the APK is signed with a
+# throw-away test key so it can still be installed for testing.
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Firebase config (from repository secrets, only if you added them)
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+        run: |
+          if [ -n "$VITE_FIREBASE_API_KEY" ]; then
+            {
+              echo "VITE_FIREBASE_API_KEY=$VITE_FIREBASE_API_KEY"
+              echo "VITE_FIREBASE_AUTH_DOMAIN=$VITE_FIREBASE_AUTH_DOMAIN"
+              echo "VITE_FIREBASE_PROJECT_ID=$VITE_FIREBASE_PROJECT_ID"
+              echo "VITE_FIREBASE_APP_ID=$VITE_FIREBASE_APP_ID"
+              echo "VITE_FIREBASE_MESSAGING_SENDER_ID=$VITE_FIREBASE_MESSAGING_SENDER_ID"
+            } > .env.local
+          else
+            echo "No Firebase secrets: using .env.production if the repo has one (the app also works in guest mode)."
+          fi
+
+      - name: Build web app + copy into Android project
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Decode signing key (only if you added the secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fitnote.keystore"
+            echo "FIT_KEYSTORE_FILE=$RUNNER_TEMP/fitnote.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK (+ AAB when signed)
+        working-directory: android
+        env:
+          # read by android/app/build.gradle (signingConfigs.release), never stored in the repo
+          FIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FIT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$FIT_KEYSTORE_FILE" ]; then
+            ./gradlew assembleRelease bundleRelease --no-daemon
+          else
+            ./gradlew assembleRelease --no-daemon
+          fi
+
+      - name: Collect files
+        run: |
+          mkdir -p out
+          find android/app/build/outputs/apk/release -name "*.apk" -exec cp {} out/ \;
+          find android/app/build/outputs/bundle -name "*.aab" -exec cp {} out/ \; 2>/dev/null || true
+          ls -la out
+
+      - name: Sign the APK if Gradle left it unsigned
+        env:
+          FIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FIT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          shopt -s nullglob
+          for apk in out/*.apk; do
+            if "$BT/apksigner" verify "$apk" >/dev/null 2>&1; then
+              echo "$apk is already signed"
+              continue
+            fi
+            signed="${apk%-unsigned.apk}"; signed="${signed%.apk}.apk"
+            if [ -n "$FIT_KEYSTORE_FILE" ]; then
+              "$BT/apksigner" sign --ks "$FIT_KEYSTORE_FILE" --ks-key-alias "$FIT_KEY_ALIAS" \
+                --ks-pass env:FIT_KEYSTORE_PASSWORD --key-pass env:FIT_KEY_PASSWORD --out "$signed.tmp" "$apk"
+            else
+              echo "::warning::No ANDROID_KEYSTORE_* secrets: signing with a throw-away test key (fine for testing, not for the store; updates need an uninstall first)."
+              export TEST_PASS="$(openssl rand -hex 16)"
+              keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass "$TEST_PASS" -keypass "$TEST_PASS" \
+                -alias test -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Fit Note test build" >/dev/null 2>&1
+              "$BT/apksigner" sign --ks "$RUNNER_TEMP/test.keystore" --ks-key-alias test \
+                --ks-pass env:TEST_PASS --key-pass env:TEST_PASS --out "$signed.tmp" "$apk"
+            fi
+            rm -f "$apk" && mv "$signed.tmp" "$signed"
+            "$BT/apksigner" verify "$signed"
+          done
+          rm -f out/*.idsig
+          ls -la out
+
+      - name: Verify the release is hardened (not debuggable, R8 on)
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          shopt -s nullglob
+          apks=(out/*.apk)
+          [ "${#apks[@]}" -gt 0 ] || { echo "::error::No APK was built"; exit 1; }
+          for apk in "${apks[@]}"; do
+            if "$BT/aapt2" dump badging "$apk" | grep -q "application-debuggable"; then
+              echo "::error::$apk is debuggable"; exit 1
+            fi
+          done
+          if [ ! -f android/app/build/outputs/mapping/release/mapping.txt ]; then
+            echo "::error::R8 did not run: set minifyEnabled true for the release build type in android/app/build.gradle"; exit 1
+          fi
+          echo "OK: release build, not debuggable, R8 minified"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fit-note-android
+          path: out/
+          retention-days: 30

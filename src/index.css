@@ -489,7 +489,7 @@ html, body { overflow: hidden; }
 .sc.prc { color: var(--purple); background: color-mix(in srgb, var(--purple) 16%, transparent); }
 .sc.cur { border-color: var(--accent); color: var(--text); }
 .sc.act { color: var(--text-3); }
-.tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }
 .tool { background: var(--card); border-radius: 18px; padding: 12px 4px; display: flex; flex-direction: column; align-items: center; gap: 5px; font: 600 12.5px var(--font); color: var(--text-2); min-height: 44px; }
 .tool span { font-size: 24px; line-height: 1.1; }
 .big-opt { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; background: var(--card); font: 650 17px var(--font); text-align: left; min-height: 68px; }
@@ -581,3 +581,7 @@ html, body { overflow: hidden; }
 .bdg span { display: block; font-size: 38px; line-height: 1.15; }
 .bdg small { display: block; font: 500 11.5px var(--font); color: var(--text-2); margin-top: 2px; }
 .bdg.dim { opacity: 0.4; filter: grayscale(1); }
+
+/* ---------- Desktop bubble ---------- */
+html.bubble, html.bubble body { background: transparent !important; }
+.coin { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); cursor: grab; font: 800 15px var(--font-display); font-variant-numeric: tabular-nums; }

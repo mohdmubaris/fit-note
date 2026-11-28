@@ -1,0 +1,46 @@
+# Automated security checks on every push / pull request + weekly.
+#  1. Secret scanning (Gitleaks)   2. SAST (Semgrep)   3. Dependency audit (npm audit)
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks (blocks committed keys and tokens)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep (OWASP Top 10, secrets, JS/TS, React, Java, Swift)
+        run: semgrep scan --error --config p/owasp-top-ten --config p/javascript --config p/typescript --config p/react --config p/secrets --exclude node_modules --exclude dist --exclude release
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: npm audit (shipped packages must have no high/critical issues)
+        run: npm audit --omit=dev --audit-level=high

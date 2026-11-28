@@ -1,0 +1,8 @@
+# The Firebase *web* config is public by design (it ships inside the web app); allow only that file.
+# Everything else (service-account keys, keystores, tokens) must never be committed: use .env.local or GitHub secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "public Firebase web config"
+paths = ['''^\.env\.production$''']

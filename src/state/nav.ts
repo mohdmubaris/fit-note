@@ -15,7 +15,18 @@ export const nav = {
   go(tab: Tab): void { set({ tab, stack: [] }) },
   /** Slide a new screen in from the right. */
   push(render: () => ReactNode): void { set({ ...state, stack: [...state.stack, { key: nextKey++, render }] }) },
-  pop(): void { if (state.stack.length) set({ ...state, stack: state.stack.slice(0, -1) }) },
+  /** Closes the top pushed screen. Returns false when there was none. */
+  pop(): boolean {
+    if (!state.stack.length) return false
+    set({ ...state, stack: state.stack.slice(0, -1) })
+    return true
+  },
+  /** Goes to the Today tab. Returns false when already there. */
+  home(): boolean {
+    if (state.tab === 'today') return false
+    set({ tab: 'today', stack: [] })
+    return true
+  },
 }
 
 export function useNav(): NavState {

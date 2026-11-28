@@ -13,6 +13,8 @@ import { Progress } from './screens/Progress'
 import { Workout } from './screens/workout/Workout'
 import { Onboarding } from './screens/Onboarding'
 import { LockGate } from './ui/Lock'
+import { initBridge } from './platform/bridge'
+import { Bubble } from './screens/Devices'
 import { RestPill } from './screens/workout/RestPill'
 import { useRest } from './state/rest'
 
@@ -25,6 +27,8 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ]
 
 const SCREENS: Record<Tab, () => React.JSX.Element> = { today: Today, workout: Workout, progress: Progress, plans: Plans, more: More }
+
+const IS_BUBBLE = typeof location !== 'undefined' && location.hash === '#bubble'
 
 export function App() {
   const s = useSettings()
@@ -46,11 +50,14 @@ export function App() {
     return () => mq.removeEventListener('change', on)
   }, [s])
 
+  useEffect(() => { if (!IS_BUBBLE) initBridge() }, [])
+
   const go = (t: Tab) => { haptic(); nav.go(t) }
   const Current = SCREENS[tab]
 
   return (
     <MotionConfig reducedMotion="user">
+      {IS_BUBBLE ? <><Bubble /><ToastHost /></> : <>
       <div className="ambient" aria-hidden="true">
         <i className="blob b1" /><i className="blob b2" /><i className="blob b3" /><i className="blob b4" />
       </div>
@@ -150,6 +157,7 @@ export function App() {
       </>}
       <ToastHost />
       <ConfettiHost />
+      </>}
     </MotionConfig>
   )
 }

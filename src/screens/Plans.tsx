@@ -11,10 +11,11 @@ import { Screen } from '../ui/Screen'
 import { Btn, Card, Empty, Label, List, Row, SectionTitle } from '../ui/basics'
 import { Sheet } from '../ui/Sheet'
 import { celebrate, toast } from '../ui/feedback'
+import { PlanBuilder } from './PlanBuilder'
 
 const exById = new Map(SEED_EXERCISES.map((e) => [e.id, e]))
 
-async function usePlan(t: PlanTemplate): Promise<void> {
+async function applyTemplate(t: PlanTemplate): Promise<void> {
   const now = Date.now()
   await db.transaction('rw', db.plans, async () => {
     await db.plans.where('active').equals(1).modify({ active: 0, mt: now })
@@ -33,22 +34,23 @@ async function activate(id: number): Promise<void> {
 export function Plans() {
   const plans = useLiveQuery(async () => (await db.plans.toArray()).filter((p) => !p.del), [])
   const [open, setOpen] = useState<PlanTemplate | null>(null)
+  const [menu, setMenu] = useState<number | null>(null)
+  const picked = plans?.find((p) => p.id === menu)
 
   return (
     <Screen title="Plans">
-      <SectionTitle>My plans</SectionTitle>
+      <SectionTitle action="New plan" onAction={() => nav.push(() => <PlanBuilder />)}>My plans</SectionTitle>
       {plans && plans.length === 0 && (
-        <Card><Empty emoji="🗓️" title="No plans yet" text="Pick a template below — you can change it any time." /></Card>
+        <Card><Empty emoji="🗓️" title="No plans yet" text="Pick a template below, or build your own." action="Build my own" onAction={() => nav.push(() => <PlanBuilder />)} /></Card>
       )}
       {plans && plans.length > 0 && (
         <List>
           {plans.map((p) => (
             <Row
               key={p.id} emoji={p.emoji} title={p.name}
-              sub={`${p.days.length} days · ${p.days.reduce((a, d) => a + d.items.length, 0)} exercises`}
+              sub={`${p.days.length} ${p.days.length === 1 ? 'day' : 'days'} · ${p.days.reduce((a, d) => a + d.items.length, 0)} exercises`}
               end={p.active ? <span className="tag" style={{ ['--c' as string]: 'var(--green)' }}>Active</span> : undefined}
-              chevron={!p.active}
-              onClick={p.active ? undefined : () => { void activate(p.id); toast('✅', `${p.name} is now active`) }}
+              chevron onClick={() => setMenu(p.id)}
             />
           ))}
         </List>
@@ -70,6 +72,16 @@ export function Plans() {
         ))}
       </div>
 
+      <Sheet open={!!picked} onClose={() => setMenu(null)} title={picked?.name ?? ''}>
+        {picked && (
+          <div className="stack" style={{ gap: 10 }}>
+            {!picked.active && <Btn variant="primary" block onClick={() => { void activate(picked.id); setMenu(null); toast('✅', `${picked.name} is now active`) }}>Make this my plan</Btn>}
+            <Btn block onClick={() => { setMenu(null); nav.push(() => <PlanBuilder planId={picked.id} />) }}>✏️ Edit days and exercises</Btn>
+            <Btn block onClick={() => { setMenu(null); nav.push(() => <PlanBuilder from={{ name: `${picked.name} copy`, emoji: picked.emoji, days: picked.days }} />) }}>📄 Duplicate</Btn>
+          </div>
+        )}
+      </Sheet>
+
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''} full>
         {open && (
           <>
@@ -80,24 +92,14 @@ export function Plans() {
                 <div className="list" style={{ background: 'var(--card-2)' }}>
                   {d.items.map((it, i) => {
                     const ex = exById.get(it.exerciseId)!
-                    return (
-                      <Row
-                        key={i} emoji={ex.emoji} title={ex.name}
-                        sub={`Rest ${fmtDuration(it.rest)}`}
-                        end={<span className="num">{it.sets} × {it.reps || 'time'}</span>}
-                      />
-                    )
+                    return <Row key={i} emoji={ex.emoji} title={ex.name} sub={`Rest ${fmtDuration(it.rest)}`} end={<span className="num">{it.sets} × {it.reps || 'time'}</span>} />
                   })}
                 </div>
               </div>
             ))}
-            <div style={{ position: 'sticky', bottom: 0, paddingTop: 16 }}>
-              <Btn
-                variant="primary" block
-                onClick={() => { void usePlan(open); setOpen(null); celebrate(); toast('🗓️', `${open.name} is your plan`); nav.go('today') }}
-              >
-                Use this plan
-              </Btn>
+            <div style={{ position: 'sticky', bottom: 0, paddingTop: 16, display: 'flex', gap: 10 }}>
+              <Btn style={{ flex: 1 }} onClick={() => { setOpen(null); nav.push(() => <PlanBuilder from={{ name: open.name, emoji: open.emoji, days: open.days }} />) }}>Customize</Btn>
+              <Btn variant="primary" style={{ flex: 2 }} onClick={() => { void applyTemplate(open); setOpen(null); celebrate(); toast('🗓️', `${open.name} is your plan`); nav.go('today') }}>Use this plan</Btn>
             </div>
           </>
         )}

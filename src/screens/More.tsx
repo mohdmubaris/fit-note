@@ -9,6 +9,9 @@ import { fmtDuration } from '../logic/units'
 import { Body } from './Body'
 import { Water } from './Water'
 import { DailyGoals, DataScreen, PrivacyLock, WorkoutOptions } from './Settings'
+import { IntervalTimer, OneRmCalc } from './Tools'
+import { HealthScreen, WidgetCheck } from './Devices'
+import { Reminders } from './Reminders'
 import { Goals } from './Goals'
 import { Recovery } from './Recovery'
 import { Library } from './Exercises'
@@ -31,12 +34,19 @@ export function More() {
         ))}
       </motion.div>
 
+      <Label>Tools</Label>
+      <List>
+        <Row emoji="📐" title="1RM calculator" chevron onClick={() => nav.push(() => <OneRmCalc />)} />
+        <Row emoji="⏱" title="Interval timer" sub="Tabata, EMOM, custom" chevron onClick={() => nav.push(() => <IntervalTimer />)} />
+      </List>
+
       <Label>Settings</Label>
       <List>
         <Row
           icon={<Icon name="dumbbell" size={18} />} color="var(--orange)" title="Workout options"
           end={s ? `Rest ${fmtDuration(s.restSeconds)}` : ''} chevron onClick={() => nav.push(() => <WorkoutOptions />)}
         />
+        <Row icon={<Icon name="bell" size={18} />} color="var(--pink)" title="Reminders" chevron onClick={() => nav.push(() => <Reminders />)} />
         <Row icon={<Icon name="today" size={18} />} color="var(--red)" title="Daily goals" chevron onClick={() => nav.push(() => <DailyGoals />)} />
         <Row
           icon={<Icon name="palette" size={18} />} color="var(--purple)" title="Appearance"
@@ -46,6 +56,12 @@ export function More() {
           icon={<Icon name="ruler" size={18} />} color="var(--blue)" title="Units"
           end={s ? `${s.weightUnit} · ${s.distanceUnit}` : ''} chevron onClick={() => nav.push(() => <Units />)}
         />
+      </List>
+
+      <Label>Devices</Label>
+      <List>
+        <Row emoji="🧩" title="Widgets" sub="Home Screen, Lock Screen, bubble" chevron onClick={() => nav.push(() => <WidgetCheck />)} />
+        <Row emoji="❤️" title="Health" sub="Apple Health · Health Connect" chevron onClick={() => nav.push(() => <HealthScreen />)} />
       </List>
 
       <Label>Data & privacy</Label>

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { rest, softChime, useNow, useRest } from '../../state/rest'
 import { fmtDuration } from '../../logic/units'
+import { notifyRestDone } from '../../platform/notify'
 import { Ring } from '../../ui/Ring'
 import { Roll } from '../../ui/numbers'
 import { toast } from '../../ui/feedback'
@@ -18,7 +19,10 @@ export function RestPill() {
     if (!r || left > 0 || fired.current === r.endsAt) return
     fired.current = r.endsAt
     haptic('success')
-    if (localStorage.getItem('fitnote.restSound') !== '0') softChime()
+    // The reminder system plays its own tone when it can; otherwise fall back to the built-in chime.
+    void notifyRestDone().catch(() => false).then((handled) => {
+      if (!handled && localStorage.getItem('fitnote.restSound') !== '0') softChime()
+    })
     toast('💪', 'Rest done — go!')
     rest.stop()
   }, [r, left])
