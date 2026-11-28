@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { PinRecord } from '../logic/pin'
+import type { Goal } from '../logic/goals'
 
 export const PALETTES = ['ember', 'ocean', 'aurora', 'forest', 'candy', 'lagoon', 'royal', 'azure', 'pure', 'mono'] as const
 export type Palette = (typeof PALETTES)[number]
@@ -27,6 +28,11 @@ export interface Settings {
   restSound: boolean
   /** App lock (salted hash only). */
   pin: PinRecord | null
+  /** Workouts to aim for each week. */
+  weeklyTarget: number
+  goals: Goal[]
+  /** Badge ids already celebrated. */
+  badgesSeen: string[]
 }
 
 export const DEFAULTS: Settings = {
@@ -49,6 +55,9 @@ export const DEFAULTS: Settings = {
   workoutGoalMin: 45,
   restSound: true,
   pin: null,
+  weeklyTarget: 4,
+  goals: [],
+  badgesSeen: [],
 }
 
 /** These stay on this device and are never synced. */

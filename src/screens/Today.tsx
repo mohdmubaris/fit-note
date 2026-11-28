@@ -1,10 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'framer-motion'
 import { db } from '../db/db'
 import { addWater, logWeight, setSteps } from '../db/actions'
 import { DAY, WEEKDAYS, dayKey, startOfDay, weekKeys } from '../logic/dates'
 import { currentStreak } from '../logic/streak'
+import { workoutsThisWeek } from '../logic/goals'
+import { claimNewBadges } from '../db/queries'
+import { Goals } from './Goals'
+import { Recovery, loadRecovery, verdict } from './Recovery'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
 import { fmtMl, fromDisplayWeight, lbToKg, toDisplayWeight, trimNum } from '../logic/units'
 import { activeWorkout, startPlanDay } from '../db/workouts'
@@ -12,14 +16,14 @@ import type { Plan } from '../db/types'
 import { setSetting, useSettings, type Settings } from '../state/settings'
 import { nav } from '../state/nav'
 import { Screen } from '../ui/Screen'
-import { Btn, Card, Chip, IconBtn, Rise, SectionTitle, Skeleton } from '../ui/basics'
+import { Btn, Card, Chip, IconBtn, Rise, Row, SectionTitle, Skeleton } from '../ui/basics'
 import { Icon } from '../ui/Icon'
 import { Ring } from '../ui/Ring'
 import { AnimatedNumber } from '../ui/numbers'
 import { KeypadSheet } from '../ui/Keypad'
 import { Sheet } from '../ui/Sheet'
 import { celebrate, toast } from '../ui/feedback'
-import { bouncy, popItem, staggerParent } from '../ui/motion'
+import { bouncy, popItem, softSpring, staggerParent } from '../ui/motion'
 
 type RingId = 'move' | 'workout' | 'steps' | 'water'
 type LogKind = 'water' | 'weight' | 'steps'
@@ -44,6 +48,8 @@ async function loadToday() {
     kcal: today.reduce((a, w) => a + (w.kcal ?? 0), 0),
     minutes: Math.round(today.reduce((a, w) => a + ((w.endedAt ?? w.startedAt) - w.startedAt), 0) / 60000),
     trained: all.map((w) => dayKey(w.startedAt)),
+    weekCount: workoutsThisWeek(all.map((w) => w.startedAt)),
+    notices: await db.notices.orderBy('at').reverse().limit(30).toArray(),
     plan,
     nextDay: plan ? nextDayIndex(plan, all) : 0,
     lastWeight,
@@ -56,6 +62,25 @@ export function Today() {
   const [detail, setDetail] = useState<RingId | null>(null)
   const [log, setLog] = useState<LogKind | null>(null)
   const [bell, setBell] = useState(false)
+  const rec = useLiveQuery(loadRecovery, [])
+  const finished = data?.trained.length ?? -1
+  const waterToday = data?.water
+  const waterGoal = s?.waterGoalMl
+
+  // New badges are celebrated once, then listed under the bell.
+  useEffect(() => {
+    if (finished < 0 || waterGoal == null) return
+    void claimNewBadges(waterGoal).then((fresh) => {
+      if (fresh.length === 0) return
+      celebrate()
+      toast(fresh[0].emoji, fresh.length === 1 ? `New badge: ${fresh[0].title}` : `${fresh.length} new badges!`)
+    })
+  }, [finished, waterGoal, waterToday])
+
+  const closeBell = () => {
+    setBell(false)
+    void db.notices.where('id').above(0).modify({ read: 1 })
+  }
 
   const date = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
   const header = {
@@ -68,7 +93,7 @@ export function Today() {
         >
           <Icon name={s?.hideNumbers ? 'eyeOff' : 'eye'} size={20} />
         </IconBtn>
-        <IconBtn label="Notifications" onClick={() => setBell(true)}><Icon name="bell" size={20} /></IconBtn>
+        <IconBtn label="Notifications" badge={data?.notices.filter((n) => !n.read).length || undefined} onClick={() => setBell(true)}><Icon name="bell" size={20} /></IconBtn>
       </>
     ),
   }
@@ -94,6 +119,7 @@ export function Today() {
   const trained = new Set(data.trained)
   const todayKey = dayKey()
   const streak = currentStreak(trained, todayKey)
+  const weekCount = data.weekCount
   const day = data.plan?.days[data.nextDay]
   const active = rings.find((r) => r.id === detail)
 
@@ -157,8 +183,8 @@ export function Today() {
           )}
         </Card>
 
-        <Card>
-          <div className="row-h" style={{ marginBottom: 16 }}>
+        <Card onClick={() => nav.push(() => <Goals />)} role="button" tabIndex={0} aria-label="Open goals">
+          <div className="row-h" style={{ marginBottom: 14 }}>
             <motion.span
               aria-hidden="true" style={{ fontSize: 34, lineHeight: 1, display: 'inline-block', transformOrigin: '50% 90%' }}
               animate={streak ? { scale: [1, 1.12, 1], rotate: [0, -4, 4, 0] } : {}}
@@ -170,8 +196,13 @@ export function Today() {
               <div className="title num">
                 {streak ? <><AnimatedNumber value={streak} /> {streak === 1 ? 'day' : 'days'} in a row</> : 'Ready when you are'}
               </div>
-              <div className="sub">{streak ? 'Keep it going' : 'Your streak starts with one workout'}</div>
+              <div className="sub">{weekCount} of {s.weeklyTarget} workouts this week</div>
             </div>
+          </div>
+          <div className="prog" style={{ marginBottom: 14, background: 'none' }} aria-hidden="true">
+            {Array.from({ length: s.weeklyTarget }, (_, i) => (
+              <motion.i key={i} style={{ flex: 1, background: i < weekCount ? 'var(--orange)' : 'var(--card-2)' }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ ...softSpring, delay: i * 0.05 }} />
+            ))}
           </div>
           <motion.div className="dots" variants={staggerParent}>
             {week.map((k, i) => (
@@ -188,6 +219,13 @@ export function Today() {
           </motion.div>
         </Card>
       </div>
+
+      {rec && rec.trained && (
+        <Rise className="hint teal" style={{ marginTop: 14, cursor: 'pointer' }} role="button" tabIndex={0} onClick={() => nav.push(() => <Recovery />)}>
+          🔋 Recovery {rec.overall} — {verdict(rec.overall).title.toLowerCase()}
+          {rec.plan && rec.best && rec.best.index !== rec.next ? `. ${rec.plan.days[rec.best.index].name} is fresher today` : ''}
+        </Rise>
+      )}
 
       <SectionTitle>Quick log</SectionTitle>
       <Rise className="chips">
@@ -219,12 +257,20 @@ export function Today() {
         {active && <RingDetail ring={active} hide={hide} onLog={(k) => { setDetail(null); setLog(k) }} />}
       </Sheet>
 
-      <Sheet open={bell} onClose={() => setBell(false)} title="Notifications">
-        <div className="empty" style={{ padding: '20px 20px 30px' }}>
-          <motion.div className="empty-emoji" initial={{ rotate: -25, scale: 0.5 }} animate={{ rotate: [-25, 18, -10, 0], scale: 1 }} transition={bouncy}>🔔</motion.div>
-          <h2 className="title">All quiet</h2>
-          <p>PRs, streaks and reminders will show up here.</p>
-        </div>
+      <Sheet open={bell} onClose={closeBell} title="Notifications">
+        {data.notices.length === 0 ? (
+          <div className="empty" style={{ padding: '20px 20px 30px' }}>
+            <motion.div className="empty-emoji" initial={{ rotate: -25, scale: 0.5 }} animate={{ rotate: [-25, 18, -10, 0], scale: 1 }} transition={bouncy}>🔔</motion.div>
+            <h2 className="title">All quiet</h2>
+            <p>New badges and records will show up here.</p>
+          </div>
+        ) : (
+          <div className="list" style={{ background: 'var(--card-2)' }}>
+            {data.notices.map((n) => (
+              <Row key={n.id} emoji={n.emoji} title={n.text} sub={new Date(n.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} end={n.read ? undefined : <span className="tag">New</span>} />
+            ))}
+          </div>
+        )}
       </Sheet>
     </Screen>
   )

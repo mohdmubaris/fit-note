@@ -9,11 +9,14 @@ import { fmtDuration } from '../logic/units'
 import { Body } from './Body'
 import { Water } from './Water'
 import { DailyGoals, DataScreen, PrivacyLock, WorkoutOptions } from './Settings'
+import { Goals } from './Goals'
+import { Recovery } from './Recovery'
 import { Library } from './Exercises'
 import { HistoryList } from './History'
 
 const TILES: [emoji: string, label: string, render: () => React.JSX.Element][] = [
   ['⚖️', 'Body', () => <Body />], ['💧', 'Water', () => <Water />], ['📚', 'Exercises', () => <Library />], ['🗓️', 'History', () => <HistoryList />],
+  ['🎯', 'Goals', () => <Goals />], ['🔋', 'Recovery', () => <Recovery />],
 ]
 
 export function More() {
@@ -26,12 +29,6 @@ export function More() {
             <span aria-hidden="true">{emoji}</span>{label}
           </motion.button>
         ))}
-        <motion.button type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.go('plans') }}>
-          <span aria-hidden="true">🗒️</span>Plans
-        </motion.button>
-        <motion.button type="button" className="tile" variants={popItem} whileTap={{ scale: 0.94 }} whileHover={{ y: -2 }} onClick={() => { haptic(); nav.go('progress') }}>
-          <span aria-hidden="true">📈</span>Progress
-        </motion.button>
       </motion.div>
 
       <Label>Settings</Label>
