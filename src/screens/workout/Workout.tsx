@@ -30,6 +30,7 @@ import { Confirm, Sheet } from '../../ui/Sheet'
 import { celebrate, toast } from '../../ui/feedback'
 import { bouncy, haptic, popItem, softSpring, spring, staggerParent } from '../../ui/motion'
 import { ExercisePicker } from './ExercisePicker'
+import { ExerciseThumb } from '../../ui/ExerciseDemo'
 import { WorkoutDetail } from '../History'
 
 type Mode = 'reps' | 'time' | 'cardio'
@@ -351,7 +352,7 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
               transition={softSpring}
             >
               <div className="ex-head">
-                <span className="ex-emoji" aria-hidden="true">{ex.emoji}</span>
+                <ExerciseThumb id={ex.id} name={ex.name} emoji={ex.emoji} />
                 <div className="grow">
                   <div className="ex-name">{ex.name}</div>
                   <div className="sub">

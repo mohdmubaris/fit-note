@@ -19,6 +19,8 @@ import { Confirm, Sheet } from '../ui/Sheet'
 import { toast } from '../ui/feedback'
 import { bouncy, haptic } from '../ui/motion'
 import { WorkoutDetail } from './History'
+import { ExerciseDemo, HowTo } from '../ui/ExerciseDemo'
+import { hasMedia } from '../db/seed/exerciseMedia'
 import { setText } from './workout/Workout'
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -167,6 +169,10 @@ export function ExerciseDetail({ id }: { id: number }) {
           </div>
         </div>
       </Rise>
+
+      <Rise><ExerciseDemo id={ex.id} name={ex.name} /></Rise>
+      {hasMedia(ex.id) && <><SectionTitle>How to do it</SectionTitle><Card><HowTo id={ex.id} /></Card></>}
+      <div style={{ height: 14 }} />
 
       {sets.length === 0 ? (
         <Card><Empty emoji="🌱" title="Not done yet" text="Log this exercise in a workout and your best set, 1RM and history appear here." /></Card>

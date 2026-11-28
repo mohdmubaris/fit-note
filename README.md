@@ -54,6 +54,10 @@ tests/          vitest
 docs/           native contract, Firebase setup
 ```
 
+## Credits
+
+Exercise photos and how-to text: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), released into the public domain (Unlicense). Rebuild them with `node scripts/make-exercise-media.mjs`.
+
 ## Privacy
 
 Everything is stored on the device first. Nothing leaves it unless you sign in to sync.

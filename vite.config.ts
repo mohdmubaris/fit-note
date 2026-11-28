@@ -39,6 +39,8 @@ export default defineConfig({
         // the owner's admin page is not part of the offline app
         globIgnores: ['admin.html', 'assets/admin-*'],
         navigateFallback: 'index.html',
+        // exercise photos are fetched when first seen, then kept for offline use
+        runtimeCaching: [{ urlPattern: /\/exercises\/.*\.webp$/, handler: 'CacheFirst', options: { cacheName: 'exercise-media', expiration: { maxEntries: 400 } } }],
         navigateFallbackDenylist: [/\/admin(\.html)?$/],
         cleanupOutdatedCaches: true,
       },

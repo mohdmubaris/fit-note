@@ -99,5 +99,8 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     }
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7"
   }
 }
