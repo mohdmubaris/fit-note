@@ -61,6 +61,46 @@
   .delta.down { color: var(--green); background: color-mix(in srgb, var(--green) 16%, transparent); }
   .heart { color: var(--pink); }
   svg.chart { width: 100%; height: 120px; margin-top: 12px; overflow: visible; }
+  /* v2 */
+  .prog { height: 8px; border-radius: 4px; background: var(--card-2); overflow: hidden; display: flex; gap: 3px; }
+  .prog i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+  .prog.seg4 { background: none; } .prog.seg4 i { flex: 1; background: var(--card-2); } .prog.seg4 i.on { background: var(--orange); }
+  .hint { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 14px; padding: 11px 14px; font: 600 14.5px var(--font); }
+  .hint.teal { background: color-mix(in srgb, var(--teal) 14%, transparent); }
+  .stp { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .stp label { font: 600 15px var(--font); color: var(--text-2); width: 62px; }
+  .stp .val { flex: 1; text-align: center; font: 800 38px/1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .stp .val small { font: 700 16px var(--font-display); color: var(--text-2); margin-left: 4px; }
+  .st-btn { width: 52px; height: 52px; border-radius: 50%; background: var(--card-2); display: grid; place-items: center; flex: none; }
+  .setchips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .sc { height: 34px; padding: 0 12px; border-radius: 10px; background: var(--card-2); font: 700 13.5px var(--font); display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .sc.done { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+  .sc.prc { color: var(--purple); background: color-mix(in srgb, var(--purple) 16%, transparent); }
+  .tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .tool, .tile { background: var(--card); border-radius: 18px; padding: 12px 4px; display: flex; flex-direction: column; align-items: center; gap: 5px; font: 600 12.5px var(--font); color: var(--text-2); }
+  .tool span, .tile span { font-size: 24px; line-height: 1.1; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tile { padding: 16px 4px; font-size: 13.5px; color: var(--text); }
+  .tile span { font-size: 30px; }
+  .big-opt { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; background: var(--card-2); font: 650 17px var(--font); }
+  .big-opt > span:first-child { font-size: 28px; width: 34px; text-align: center; }
+  .big-opt small { display: block; font: 400 13.5px var(--font); color: var(--text-2); }
+  .big-opt.main { background: var(--accent); color: #fff; box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .big-opt.main small { color: rgba(255,255,255,.8); }
+  .hbar { display: grid; grid-template-columns: 86px 1fr 74px; align-items: center; gap: 10px; font: 600 14.5px var(--font); padding: 7px 0; }
+  .hbar .prog { height: 10px; border-radius: 5px; }
+  .hbar em { font: 600 12.5px var(--font); text-align: right; font-style: normal; }
+  .bdgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .bdg { background: var(--card); border-radius: 18px; padding: 16px 6px 12px; text-align: center; font: 700 13px var(--font); }
+  .bdg span { display: block; font-size: 38px; line-height: 1.15; }
+  .bdg small { display: block; font: 500 11.5px var(--font); color: var(--text-2); margin-top: 2px; }
+  .bdg.lock { opacity: .38; filter: grayscale(1); }
+  .barbell { display: flex; align-items: center; justify-content: center; gap: 3px; height: 120px; }
+  .barbell i { display: block; border-radius: 4px; }
+  .mini3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .mini3 .stat { padding: 12px; } .mini3 .stat b { font-size: 22px; }
+  .wk { display: flex; gap: 6px; } .wk i { width: 30px; height: 30px; border-radius: 50%; background: var(--card-2); display: grid; place-items: center; font: 700 12px var(--font); font-style: normal; color: var(--text-2); }
+  .wk i.on { background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -105,7 +145,120 @@ const workoutBody = `
   </div>
   <div class="rest-pill glass-strong">${ring(.62, 'var(--teal)', 48, 5, '<span style="font-size:18px">😮‍💨</span>')}<div class="grow"><div class="rest-time">1:14</div><div class="sub" style="font-size:12px">Rest — breathe</div></div><span class="pill-btn">−15</span><span class="pill-btn">+15</span><span class="pill-btn skip">Skip</span></div>`
 
+I.minus = 'M5 12h14'
+const tgl = (on) => `<span class="toggle ${on ? 'on' : ''}"><i></i></span>`
+const rcell = (p, color, emoji, val, lbl) => `<div class="ring-cell">${ring(p, color, 62, 8, `<span style="font-size:21px">${emoji}</span>`)}<span class="ring-val">${val}</span><span class="ring-lbl">${lbl}</span></div>`
+const stp = (label, val, unit) => `<div class="stp"><label>${label}</label><span class="st-btn">${ic('minus', 24, 2.4)}</span><span class="val">${val}<small>${unit}</small></span><span class="st-btn">${ic('plus', 24, 2.4)}</span></div>`
+const hbar = (name, p, color, note) => `<div class="hbar"><span>${name}</span><div class="prog"><i style="width:${p}%;background:var(--${color})"></i></div><em style="color:var(--${color})">${note}</em></div>`
+
+const focusBody = `
+  <div class="timer-bar" style="margin-bottom:10px"><div><div class="hero-num" style="font-size:40px">24:18</div><div class="sub">6 of 18 sets · 3,240 kg lifted</div></div><button class="btn primary sm" style="height:44px;padding:0 20px">Finish</button></div>
+  <div class="prog"><i style="width:33%"></i></div>
+  <div class="card hero" style="margin-top:14px">
+    <div class="ex-head"><span class="ex-emoji">🏋️</span><div class="grow"><div class="ex-name">Bench Press</div><div class="sub">Set 3 of 4 · last time 80 × 7</div></div><span style="color:var(--text-2)">${ic('dots', 22, 2.6)}</span></div>
+    ${stp('Weight', '82.5', 'kg')}${stp('Reps', '8', '')}
+    <div class="hint" style="margin:8px 0 12px">🎯 Beat last time — 82.5 × 7 or more</div>
+    <button class="btn primary block" style="height:60px;font-size:19px">${ic('check', 24, 2.8)} Log set</button>
+    <div class="setchips"><span class="sc done">1 · 80 × 8 ✓</span><span class="sc prc">2 · 82.5 × 8 · PR</span><span class="sc">4 · 80 × 8</span><span class="sc">+ Set</span></div>
+  </div>
+  <div class="tools"><div class="tool"><span>🧮</span>Plates</div><div class="tool"><span>🔥</span>Warm-up</div><div class="tool"><span>🔁</span>Swap</div><div class="tool"><span>📝</span>Note</div></div>
+  <div class="label">Up next</div>
+  <div class="list">${row('🏋️', 'Overhead Press', '3 × 8 · 50 kg', '', 1)}${row('💪', 'Incline Dumbbell Press', '3 × 10 · 30 kg', '', 1)}${row('💪', 'Lateral Raise', '3 × 15 · 12 kg', '', 1)}${row('➕', 'Add exercise', '', '', 0)}</div>
+  <div class="rest-pill glass-strong">${ring(.62, 'var(--teal)', 48, 5, '<span style="font-size:18px">😮‍💨</span>')}<div class="grow"><div class="rest-time">1:14</div><div class="sub" style="font-size:12px">Rest — breathe</div></div><span class="pill-btn">+15</span><span class="pill-btn skip">Skip</span></div>`
+
+const todayBody = `
+  <div class="card hero glassy"><div class="rings-row">${rcell(.55, 'var(--red)', '🔥', '220', 'Move')}${rcell(.4, 'var(--green)', '🏋️', '18', 'Workout')}${rcell(.78, 'var(--blue)', '👣', '6,240', 'Steps')}${rcell(.62, 'var(--teal)', '💧', '1.25 L', 'Water')}</div></div>
+  <div class="card" style="margin-top:14px">
+    <div class="row-h between" style="margin-bottom:6px">${tag("Today's plan")}<span class="sub">Day 1 of 3</span></div>
+    <h2 class="title">🔁 Push day</h2><p class="sub" style="margin:4px 0 12px">6 exercises · ~40 min · chest is fresh</p>
+    <div class="hint" style="margin-bottom:12px">🎯 Bench Press: try 82.5 kg × 8 today</div>
+    <div style="display:flex;gap:10px"><button class="btn primary" style="flex:1">▶ Start</button><button class="btn" style="width:52px;padding:0">🔀</button></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="row-h" style="margin-bottom:12px"><span style="font-size:30px">🔥</span><div class="grow"><div class="ex-name">3 days in a row</div><div class="sub">3 of 4 workouts this week</div></div></div>
+    <div class="prog seg4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div>
+  </div>
+  <div class="sec-title"><h2>Quick log</h2></div>
+  <div class="chips"><span class="chip">💧 Water</span><span class="chip">⚖️ Weight</span><span class="chip">🏃 Cardio</span><span class="chip">👣 Steps</span><span class="chip">😴 Sleep</span></div>
+  <div class="hint teal" style="margin-top:16px">💡 You lift 12% more volume than last month. Legs are ready for tomorrow.</div>
+  <button class="fab">${ic('plus', 30, 2.4)}</button>`
+
 const SCREENS = {
+  today: () => screen('Today', todayBody, { left: '<span class="date-pill">Sat 28 Nov</span>', right: `<span class="icon-btn" style="position:relative">🔔<span class="badge">2</span></span>` }),
+
+  quickStart: () => screen('Today', todayBody, { left: '<span class="date-pill">Sat 28 Nov</span>' }) + sheet('Start', `
+    <div class="stack" style="gap:10px">
+      <div class="big-opt main"><span>▶</span><div class="grow">Push day<small>Next in your plan · ~40 min</small></div></div>
+      <div class="big-opt"><span>🔁</span><div class="grow">Repeat last workout<small>Leg day · Thu</small></div></div>
+      <div class="big-opt"><span>✨</span><div class="grow">Empty workout<small>Add exercises as you go</small></div></div>
+      <div class="big-opt"><span>⚡</span><div class="grow">Quick 15 min<small>Auto-built from fresh muscles</small></div></div>
+    </div>
+    <div class="label" style="margin:18px 4px 8px">Cardio</div>
+    <div class="chips"><span class="chip">🏃 Run</span><span class="chip">🚶 Walk</span><span class="chip">🚴 Cycle</span><span class="chip">🚣 Row</span><span class="chip">🏊 Swim</span></div>
+    <div class="label" style="margin:18px 4px 8px">Log in one tap</div>
+    <div class="chips"><span class="chip">💧 + 250 ml</span><span class="chip">⚖️ Weight</span><span class="chip">📅 Past workout</span></div>`),
+
+  focus: () => screen('Push day', focusBody, { small: true, back: true, right: `<span class="icon-btn">${ic('dots', 20, 2.6)}</span>` }),
+
+  plates: () => screen('Push day', focusBody, { small: true, back: true }) + sheet('Plates & warm-up', `
+    <div style="text-align:center"><div class="hero-num">82.5 <span class="kp-unit">kg</span></div><div class="sub" style="margin-top:4px">Each side: 25 + 5 + 1.25 kg</div></div>
+    <div class="barbell"><i style="width:44px;height:8px;background:var(--card-3)"></i><i style="width:10px;height:26px;background:#8e8e93"></i><i style="width:20px;height:104px;background:var(--red)"></i><i style="width:13px;height:62px;background:#f2f2f7"></i><i style="width:9px;height:42px;background:#8e8e93"></i><i style="width:8px;height:22px;background:var(--card-3)"></i><i style="width:60px;height:8px;background:var(--card-3)"></i></div>
+    <div class="row-h between" style="margin-bottom:8px"><span class="sub">Bar</span><div style="width:210px">${seg(['20 kg', '15 kg', '10 kg'], 0)}</div></div>
+    <div class="label" style="margin:16px 4px 8px">Warm-up sets</div>
+    <div class="list" style="background:var(--card-2)">${row('1️⃣', '20 kg × 10', 'Empty bar')}${row('2️⃣', '40 kg × 5', '50% · 10 per side')}${row('3️⃣', '60 kg × 3', '70% · 20 per side')}${row('4️⃣', '72.5 kg × 1', '90% · 25 + 1.25 per side')}</div>
+    <button class="btn primary block" style="margin-top:14px">Add warm-up sets</button>`, true),
+
+  progress2: () => screen('Progress', `
+    ${seg(['Week', 'Month', 'Year', 'All'], 1)}
+    <div class="mini3" style="margin-top:14px"><div class="stat" style="background:var(--card)"><b>14</b><span>Workouts</span></div><div class="stat" style="background:var(--card)"><b>96 t</b><span>Volume</span></div><div class="stat" style="background:var(--card)"><b style="color:var(--purple)">5</b><span>New PRs</span></div></div>
+    <div class="hint teal" style="margin-top:14px">💡 Up 12% on last month. Your best day is Monday.</div>
+    <div class="card" style="margin-top:14px"><div class="row-h between"><div class="sub">Volume per week</div><span class="delta down">▲ 12%</span></div>
+      <div class="bars" style="height:110px">${[[48, 'W40'], [62, 'W41'], [55, 'W42'], [71, 'W43'], [66, 'W44'], [84, 'W45'], [78, 'W46'], [96, 'W47']].map(([h, l], i) => `<div class="${i === 7 ? 'cur' : ''}"><i style="height:${h}%"></i>${l}</div>`).join('')}</div></div>
+    <div class="sec-title"><h2>Strength</h2><button>See all</button></div>
+    <div class="list">${row('🏋️', 'Bench Press', 'Est. 1RM 104.5 kg', '<span class="delta down">▲ 5 kg</span>', 1)}${row('🏋️', 'Squat', 'Est. 1RM 140 kg', '<span class="delta down">▲ 10 kg</span>', 1)}${row('🏋️', 'Deadlift', 'Est. 1RM 165 kg', '<span class="delta down">▲ 7.5 kg</span>', 1)}</div>
+    <div class="sec-title"><h2>Muscle balance</h2></div>
+    <div class="card">${hbar('Chest', 92, 'green', '28%')}${hbar('Back', 80, 'green', '24%')}${hbar('Legs', 66, 'green', '20%')}${hbar('Shoulders', 52, 'orange', '16%')}${hbar('Arms', 40, 'orange', '12%')}<p class="sub" style="margin-top:8px">🦵 Legs and arms could use one more day.</p></div>`),
+
+  recovery: () => screen('Recovery', `
+    <div class="card hero glassy" style="display:flex;align-items:center;gap:18px">${ring(.82, 'var(--teal)', 104, 12, '<div class="hero-num" style="font-size:30px">82</div>')}<div class="grow"><div class="title">Ready to train</div><p class="sub">Slept 7 h 40 · 1 rest day</p></div></div>
+    <div class="hint" style="margin-top:14px">🎯 Best today: <b>Pull day</b> — back and biceps are fresh.</div>
+    <div class="sec-title"><h2>Muscles</h2></div>
+    <div class="card">${hbar('Back', 100, 'green', 'Ready')}${hbar('Biceps', 100, 'green', 'Ready')}${hbar('Legs', 90, 'green', 'Ready')}${hbar('Shoulders', 60, 'orange', '1 day')}${hbar('Triceps', 45, 'orange', '1 day')}${hbar('Chest', 30, 'red', '2 days')}</div>
+    <div class="sec-title"><h2>Coach</h2></div>
+    <div class="list">${row('😴', 'Log last night', 'Sleep makes recovery smarter', '', 1)}${row('🧘', '5-min stretch for chest', 'Speeds up recovery', '', 1)}${row('📉', 'Deload week suggested', '5 hard weeks in a row', tag('Tip', 'teal'), 1)}</div>`, { back: true }),
+
+  awards: () => screen('Goals', `
+    <div class="card hero glassy" style="display:flex;align-items:center;gap:18px">${ring(.75, 'var(--orange)', 104, 12, '<div><div class="hero-num" style="font-size:30px">3/4</div></div>')}<div class="grow">${tag('This week', 'orange')}<div class="title" style="margin-top:6px">4 workouts</div><p class="sub">One more by Sunday 💪</p></div></div>
+    <div class="sec-title"><h2>My goals</h2><button>Add</button></div>
+    <div class="card">${hbar('Bench', 82, 'purple', '82.5 / 100')}${hbar('Weight', 64, 'blue', '78.4 → 76')}${hbar('Water', 71, 'teal', '5 / 7 days')}</div>
+    <div class="sec-title"><h2>Badges</h2><button>12 of 40</button></div>
+    <div class="bdgs">
+      <div class="bdg"><span>🔥</span>7-day streak<small>Earned 21 Nov</small></div><div class="bdg"><span>🏆</span>First PR<small>Earned 2 Oct</small></div><div class="bdg"><span>🏋️</span>10-ton week<small>Earned 14 Nov</small></div>
+      <div class="bdg"><span>💧</span>Hydration hero<small>7 days of water</small></div><div class="bdg lock"><span>💯</span>100 workouts<small>62 of 100</small></div><div class="bdg lock"><span>🌅</span>Early bird<small>5 before 7 am</small></div>
+    </div>`, { back: true }),
+
+  more: () => screen('More', `
+    <div class="tiles">
+      <div class="tile"><span>⚖️</span>Body</div><div class="tile"><span>💧</span>Water</div><div class="tile"><span>📚</span>Exercises</div>
+      <div class="tile"><span>🗓️</span>History</div><div class="tile"><span>🎯</span>Goals</div><div class="tile"><span>🔋</span>Recovery</div>
+    </div>
+    <div class="label">Tools</div>
+    <div class="list">${row('🧮', 'Plate calculator', '', '', 1)}${row('📐', '1RM calculator', '', '', 1)}${row('⏱', 'Interval timer', 'Tabata, EMOM, custom', '', 1)}</div>
+    <div class="label">Settings</div>
+    <div class="list">${row('🏋️', 'Workout options', 'Rest timer, suggestions, sounds', '', 1)}${row('🔔', 'Reminders', 'Mon · Wed · Fri at 6:30 pm', '', 1)}${row('🎨', 'Appearance', 'Dark · Red', '', 1)}${row('📏', 'Units', 'kg · km', '', 1)}${row('🔒', 'Privacy lock', 'Off', '', 1)}${row('💾', 'Backup & export', '', '', 1)}</div>
+    <div class="label">Account</div>
+    <div class="list">${row('☁️', 'Sync across devices', 'Not signed in — data stays here', '', 1)}</div>`),
+
+  options: () => screen('Workout options', `
+    <div class="label" style="margin-top:6px">Rest timer</div>
+    <div class="list">${row('⏱', 'Default rest', '', '1:30', 1)}${row('▶️', 'Start after each set', '', tgl(1))}${row('🔔', 'Sound & vibration at end', 'Soft tone', tgl(1))}${row('📱', 'Show on lock screen', '', tgl(1))}</div>
+    <div class="label">Smart help</div>
+    <div class="list">${row('🎯', 'Suggest next weight', 'From your last sessions', tgl(1))}${row('✍️', 'Fill in last values', '', tgl(1))}${row('🏆', 'Celebrate new PRs', '', tgl(1))}${row('📉', 'Deload tips', '', tgl(0))}</div>
+    <div class="label">Logging</div>
+    <div class="list">${row('➕', 'Weight step', '', '2.5 kg', 1)}${row('🏋️', 'Bar weight', '', '20 kg', 1)}${row('🌡️', 'Track effort (RPE)', '', tgl(0))}${row('💡', 'Keep screen on', '', tgl(1))}</div>
+    <div class="label">Training days</div>
+    <div class="card"><div class="wk" style="justify-content:space-between"><i class="on">M</i><i>T</i><i class="on">W</i><i>T</i><i class="on">F</i><i class="on">S</i><i>S</i></div><p class="sub" style="margin-top:12px">Gentle nudge at 6:30 pm on these days.</p></div>`, { small: true, back: true }),
+
   onboarding: () => `<div class="screen"><div class="screen-inner" style="padding-top:calc(24px + var(--safe-t));padding-bottom:40px">
     <div class="steps"><i class="on"></i><i></i><i></i></div>
     <div style="text-align:center;font-size:64px;line-height:1">🎯</div>
@@ -215,7 +368,7 @@ const SCREENS = {
 
 const name = new URLSearchParams(location.search).get('s') || 'workout'
 document.getElementById('main').innerHTML = `<section class="on">${SCREENS[name]()}</section>`
-const active = { workout: 1, addExercise: 1, summary: 1, progress: 2, exercise: 2, library: 1, history: 2, body: 4, water: 4 }[name]
+const active = { today: 0, quickStart: 0, focus: 1, plates: 1, progress2: 2, recovery: 4, awards: 4, more: 4, options: 4, workout: 1, addExercise: 1, summary: 1, progress: 2, exercise: 2, library: 1, history: 2, body: 4, water: 4 }[name]
 document.getElementById('tabbar').innerHTML = name === 'onboarding' ? '' : [['today', 'Today'], ['dumbbell', 'Workout'], ['chart', 'Progress'], ['plans', 'Plans'], ['more', 'More']]
   .map(([i, l], n) => `<button class="tab ${n === active ? 'on' : ''}">${n === active ? '<span class="tab-pill"></span>' : ''}${ic(i, 24, i === 'more' ? 2.6 : 1.8)}<span>${l}</span></button>`).join('')
 if (name === 'onboarding') document.getElementById('tabbar').remove()
