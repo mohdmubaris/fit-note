@@ -951,7 +951,7 @@ struct FitWidgets: WidgetBundle {
 struct FitMoreWidgets: WidgetBundle {
     var body: some Widget {
         if #available(iOSApplicationExtension 16.2, *) {
-            FitRestLiveActivity()
+            FitTimerLiveActivity()
         }
         if #available(iOSApplicationExtension 18.0, *) {
             StartWorkoutControl()
@@ -960,100 +960,262 @@ struct FitMoreWidgets: WidgetBundle {
     }
 }
 
-// ═════════ Live Activity: rest timer on the Lock Screen and in the Dynamic Island ═════════
+// ═════════ Live Activities: every timer, on the Lock Screen and in the Dynamic Island ═════════
+// One activity per id ("rest", "workout", "interval"); see docs/NATIVE-CONTRACT.md §1b.
 
-@available(iOS 16.2, *)
-struct FitRestLockView: View {
-    let state: FitRestAttributes.ContentState
-    let stale: Bool
+func fitHexColor(_ hex: String) -> Color {
+    var h = hex.trimmingCharacters(in: .whitespaces)
+    if h.hasPrefix("#") { h.removeFirst() }
+    guard h.count == 6, let v = UInt64(h, radix: 16) else { return fitRed }
+    return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+}
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: "timer").font(.title2.weight(.semibold)).foregroundColor(fitTeal)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.title.isEmpty ? "Rest" : state.title)
-                        .font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
-                    Text(stale ? "Rest over. Next set!" : "Rest").font(.caption).foregroundColor(fitDim).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if stale {
-                    Image(systemName: "checkmark.circle.fill").font(.title).foregroundColor(fitGreen)
-                } else {
-                    FitCountdown(end: state.endsAt, total: state.total)
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 96, alignment: .trailing)
-                }
-            }
-            if !stale {
-                FitTimerBar(end: state.endsAt, total: state.total, color: fitTeal)
-                if #available(iOSApplicationExtension 17.0, *) {
-                    HStack(spacing: 8) {
-                        Button(intent: FitRestAdjustIntent(change: "-15")) { FitRestKey(text: "−15 s", color: fitCard) }.buttonStyle(.plain)
-                        Button(intent: FitRestAdjustIntent(change: "+15")) { FitRestKey(text: "+15 s", color: fitCard) }.buttonStyle(.plain)
-                        Button(intent: FitRestAdjustIntent(change: "skip")) { FitRestKey(text: "Skip", color: fitRed) }.buttonStyle(.plain)
-                    }
-                }
-            }
+extension View {
+    /// numbers roll smoothly when they change (iOS 17+)
+    @ViewBuilder func fitRolling() -> some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            self.contentTransition(.numericText())
+        } else {
+            self
         }
-        .padding(16)
     }
 }
 
-struct FitRestKey: View {
+@available(iOS 16.2, *)
+extension FitTimerAttributes.ContentState {
+    var color: Color { fitHexColor(colorHex) }
+
+    var symbol: String {
+        if paused { return "pause.fill" }
+        if id == "workout" { return "dumbbell.fill" }
+        if id == "interval" { return "bolt.fill" }
+        return "timer"
+    }
+
+    /// emoji + title
+    var heading: String {
+        var t = title
+        if t.isEmpty {
+            t = id == "workout" ? "Workout" : (id == "interval" ? "Interval" : "Rest")
+        }
+        return emoji.isEmpty ? t : emoji + " " + t
+    }
+
+    var status: String {
+        if !subtitle.isEmpty { return subtitle }
+        if paused { return "Paused" }
+        if id == "workout" { return "Workout clock" }
+        if id == "interval" { return "Interval" }
+        return "Rest"
+    }
+
+    var running: Bool { isCountdown || isCountUp }
+}
+
+/// the SF Symbol of a timer; it pulses gently while the timer runs (iOS 17+)
+struct FitTimerGlyph: View {
+    let symbol: String
+    let color: Color
+    let running: Bool
+    var variable = false
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            if variable {
+                Image(systemName: symbol).symbolEffect(.variableColor, isActive: running).foregroundColor(color)
+            } else {
+                Image(systemName: symbol).symbolEffect(.pulse, isActive: running).foregroundColor(color)
+            }
+        } else {
+            Image(systemName: symbol).foregroundColor(color)
+        }
+    }
+}
+
+/// the time itself: a countdown, a count-up clock, or the frozen text while paused
+@available(iOS 16.2, *)
+struct FitTimerClock: View {
+    let state: FitTimerAttributes.ContentState
+    var body: some View {
+        if state.paused {
+            Text(state.pausedText.isEmpty ? "Paused" : state.pausedText).monospacedDigit()
+        } else if state.mode == "up", let start = state.startedAt {
+            Text(start, style: .timer).monospacedDigit()
+        } else if let end = state.endsAt {
+            FitCountdown(end: end, total: state.total)
+        } else {
+            Text("–")
+        }
+    }
+}
+
+/// a ring in the activity colour: it empties with a countdown, stays full for a clock, empty while paused
+@available(iOS 16.2, *)
+struct FitTimerRing: View {
+    let state: FitTimerAttributes.ContentState
+    var width: CGFloat = 5
+    var glyph: CGFloat = 0
+    var body: some View {
+        ZStack {
+            if state.isCountdown, let end = state.endsAt {
+                ProgressView(timerInterval: end.addingTimeInterval(-Double(max(1, state.total)))...end, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .progressViewStyle(.circular)
+                .tint(state.color)
+            } else {
+                FitRingShape(value: state.paused ? 0 : 1, color: state.color, width: width)
+                    .padding(width / 2)
+            }
+            if glyph > 0 {
+                FitTimerGlyph(symbol: state.symbol, color: state.color, running: state.running, variable: state.id == "interval")
+                    .font(.system(size: glyph, weight: .bold))
+            }
+        }
+    }
+}
+
+struct FitTimerKey: View {
     let text: String
     let color: Color
     var body: some View {
         Text(text)
             .font(.system(size: 14, weight: .bold))
             .foregroundColor(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(Capsule().fill(color))
     }
 }
 
+/// rest: −15 / +15 / Skip · workout: Set done / Pause or Resume · interval: Open
 @available(iOS 16.2, *)
-struct FitRestLiveActivity: Widget {
+struct FitTimerButtons: View {
+    let state: FitTimerAttributes.ContentState
+    let neutral = Color.white.opacity(0.16)
+    var body: some View {
+        if state.id == "interval" {
+            Link(destination: fitURL("open:workout")) { FitTimerKey(text: "Open", color: neutral) }
+        } else {
+            if #available(iOSApplicationExtension 17.0, *) {
+                if state.id == "workout" {
+                    HStack(spacing: 8) {
+                        Button(intent: FitSetDoneIntent()) { FitTimerKey(text: "Set done ✓", color: fitGreen) }.buttonStyle(.plain)
+                        Button(intent: FitClockToggleIntent()) { FitTimerKey(text: state.paused ? "Resume" : "Pause", color: neutral) }.buttonStyle(.plain)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Button(intent: FitRestAdjustIntent(change: "-15")) { FitTimerKey(text: "−15", color: neutral) }.buttonStyle(.plain)
+                        Button(intent: FitRestAdjustIntent(change: "+15")) { FitTimerKey(text: "+15", color: neutral) }.buttonStyle(.plain)
+                        Button(intent: FitRestAdjustIntent(change: "skip")) { FitTimerKey(text: "Skip", color: fitRed) }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+struct FitTimerLockView: View {
+    let state: FitTimerAttributes.ContentState
+    let stale: Bool
+
+    /// a countdown that reached zero while the app could not end the activity
+    var over: Bool { stale && state.isCountdown }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                FitTimerRing(state: state, width: 5, glyph: 16)
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.heading).font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
+                    Text(over ? "Time is up" : state.status).font(.caption).foregroundColor(fitDim).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if over {
+                    Image(systemName: "checkmark.circle.fill").font(.title).foregroundColor(fitGreen)
+                } else {
+                    FitTimerClock(state: state)
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                        .fitRolling()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 112, alignment: .trailing)
+                }
+            }
+            if !over {
+                if state.isCountdown, let end = state.endsAt {
+                    FitTimerBar(end: end, total: state.total, color: state.color)
+                }
+                FitTimerButtons(state: state)
+            }
+        }
+        .padding(16)
+        .animation(.easeInOut(duration: 0.35), value: state)
+    }
+}
+
+@available(iOS 16.2, *)
+struct FitTimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
-        ActivityConfiguration(for: FitRestAttributes.self) { context in
-            FitRestLockView(state: context.state, stale: context.isStale)
+        ActivityConfiguration(for: FitTimerAttributes.self) { context in
+            FitTimerLockView(state: context.state, stale: context.isStale)
                 .activityBackgroundTint(Color.black.opacity(0.85))
                 .activitySystemActionForegroundColor(Color.white)
                 .widgetURL(fitURL("open:workout"))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "timer").font(.title2.weight(.semibold)).foregroundColor(fitTeal)
+                    FitTimerRing(state: context.state, width: 4, glyph: 14)
+                        .frame(width: 38, height: 38)
+                        .animation(.easeInOut(duration: 0.35), value: context.state)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    FitCountdown(end: context.state.endsAt, total: context.state.total)
+                    FitTimerClock(state: context.state)
                         .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
+                        .foregroundColor(context.state.color)
+                        .fitRolling()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .multilineTextAlignment(.trailing)
-                        .frame(width: 76, alignment: .trailing)
+                        .frame(width: 88, alignment: .trailing)
+                        .animation(.easeInOut(duration: 0.35), value: context.state)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.title.isEmpty ? "Rest" : context.state.title)
-                        .font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
+                    VStack(spacing: 1) {
+                        Text(context.state.heading).font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
+                        Text(context.state.status).font(.caption2).foregroundColor(fitDim).lineLimit(1)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    FitTimerBar(end: context.state.endsAt, total: context.state.total, color: fitTeal)
-                        .padding(.horizontal, 4)
+                    FitTimerButtons(state: context.state)
+                        .padding(.top, 4)
                 }
             } compactLeading: {
-                Image(systemName: "timer").foregroundColor(fitTeal)
+                FitTimerGlyph(symbol: context.state.symbol, color: context.state.color, running: context.state.running, variable: context.state.id == "interval")
             } compactTrailing: {
-                FitCountdown(end: context.state.endsAt, total: context.state.total)
-                    .foregroundColor(fitTeal)
+                FitTimerClock(state: context.state)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundColor(context.state.color)
+                    .fitRolling()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .multilineTextAlignment(.trailing)
-                    .frame(width: 44)
+                    .frame(width: context.state.mode == "up" ? 56 : 46)
             } minimal: {
-                Image(systemName: "timer").foregroundColor(fitTeal)
+                if context.state.isCountdown {
+                    FitTimerRing(state: context.state, width: 3, glyph: 0)
+                } else {
+                    FitTimerGlyph(symbol: context.state.symbol, color: context.state.color, running: context.state.running)
+                }
             }
             .widgetURL(fitURL("open:workout"))
-            .keylineTint(fitTeal)
+            .keylineTint(context.state.color)
         }
     }
 }

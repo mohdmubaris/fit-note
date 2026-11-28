@@ -95,7 +95,7 @@ enum FitShared {
         let a = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty, a.count <= 32 else { return nil }
         switch a {
-        case "start", "set:done", "rest:+15", "rest:-15", "rest:skip", "open:workout", "open:water", "open:progress":
+        case "start", "set:done", "rest:+15", "rest:-15", "rest:skip", "open:workout", "open:water", "open:progress", "clock:toggle":
             return a
         default:
             break
@@ -177,31 +177,83 @@ enum FitShared {
     }
 }
 
-// ═════════ Live Activity (rest timer / active workout) ═════════
+// ═════════ Live Activities: every timer the app runs (docs/NATIVE-CONTRACT.md §1b) ═════════
+// One activity per id: "rest", "workout" (the count-up clock) or "interval".
 
 @available(iOS 16.1, *)
-struct FitRestAttributes: ActivityAttributes {
+struct FitTimerAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var endsAt: Date
-        var total: Int
+        var id: String
+        /// "down" counts down to endsAt, "up" counts up from startedAt
+        var mode: String
         var title: String
+        var subtitle: String
+        var emoji: String
+        var colorHex: String
+        var endsAt: Date?
+        var startedAt: Date?
+        /// full length in seconds (countdowns)
+        var total: Int
+        var paused: Bool
+        var pausedText: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, mode, title, subtitle, emoji, colorHex, endsAt, startedAt, total, paused, pausedText
+        }
+
+        init(id: String, mode: String, title: String, subtitle: String, emoji: String, colorHex: String,
+             endsAt: Date?, startedAt: Date?, total: Int, paused: Bool, pausedText: String) {
+            self.id = id
+            self.mode = mode
+            self.title = title
+            self.subtitle = subtitle
+            self.emoji = emoji
+            self.colorHex = colorHex
+            self.endsAt = endsAt
+            self.startedAt = startedAt
+            self.total = total
+            self.paused = paused
+            self.pausedText = pausedText
+        }
+
+        /// tolerant: a missing or odd field never breaks the activity
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? "rest"
+            mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? "down"
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            subtitle = (try? c.decodeIfPresent(String.self, forKey: .subtitle)) ?? ""
+            emoji = (try? c.decodeIfPresent(String.self, forKey: .emoji)) ?? ""
+            colorHex = (try? c.decodeIfPresent(String.self, forKey: .colorHex)) ?? "#FF453A"
+            endsAt = try? c.decodeIfPresent(Date.self, forKey: .endsAt)
+            startedAt = try? c.decodeIfPresent(Date.self, forKey: .startedAt)
+            total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+            paused = (try? c.decodeIfPresent(Bool.self, forKey: .paused)) ?? false
+            pausedText = (try? c.decodeIfPresent(String.self, forKey: .pausedText)) ?? ""
+        }
+
+        /// a countdown that is running right now
+        var isCountdown: Bool { mode != "up" && !paused && endsAt != nil }
+        /// a count-up clock that is running right now
+        var isCountUp: Bool { mode == "up" && !paused && startedAt != nil }
     }
-    var name: String
+
+    var id: String
 }
 
 @available(iOS 16.2, *)
 enum FitRestAdjust {
-    /// "+15", "-15" or "skip": changes the running Live Activity right away
+    /// "+15", "-15" or "skip": changes the running rest Live Activity right away
     static func apply(_ change: String) async {
-        for activity in Activity<FitRestAttributes>.activities {
+        for activity in Activity<FitTimerAttributes>.activities where activity.attributes.id == "rest" {
             if change == "skip" {
                 await activity.end(nil, dismissalPolicy: .immediate)
                 continue
             }
-            let delta: TimeInterval = change == "+15" ? 15 : -15
             var state = activity.content.state
-            let base = max(state.endsAt, Date())
-            let end = base.addingTimeInterval(delta)
+            guard !state.paused, let current = state.endsAt else { continue }
+            let delta: TimeInterval = change == "+15" ? 15 : -15
+            let end = max(current, Date()).addingTimeInterval(delta)
             if end <= Date() {
                 await activity.end(nil, dismissalPolicy: .immediate)
                 continue
@@ -209,6 +261,45 @@ enum FitRestAdjust {
             state.endsAt = end
             state.total = max(1, state.total + Int(delta))
             await activity.update(ActivityContent(state: state, staleDate: end))
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+enum FitClockAdjust {
+    /// "12:40" or "1:02:40" -> seconds
+    static func seconds(_ text: String) -> TimeInterval? {
+        let parts = text.split(separator: ":")
+        guard parts.count == 2 || parts.count == 3 else { return nil }
+        var sum = 0
+        for p in parts {
+            guard let n = Int(p), n >= 0 else { return nil }
+            sum = sum * 60 + n
+        }
+        return TimeInterval(sum)
+    }
+
+    static func clock(_ seconds: TimeInterval) -> String {
+        let s = Int(max(0, seconds))
+        if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) }
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// Pause / resume the workout-clock Live Activity right away; the app confirms with startTimer later.
+    static func toggle() async {
+        for activity in Activity<FitTimerAttributes>.activities where activity.attributes.id == "workout" {
+            var state = activity.content.state
+            guard state.mode == "up" else { continue }
+            if state.paused {
+                guard let elapsed = seconds(state.pausedText) else { continue }
+                state.startedAt = Date().addingTimeInterval(-elapsed)
+                state.paused = false
+            } else {
+                guard let started = state.startedAt else { continue }
+                state.pausedText = clock(Date().timeIntervalSince(started))
+                state.paused = true
+            }
+            await activity.update(ActivityContent(state: state, staleDate: nil))
         }
     }
 }
@@ -289,6 +380,21 @@ struct FitRestAdjustIntent: LiveActivityIntent {
         guard value == "+15" || value == "-15" || value == "skip" else { return .result() }
         FitShared.enqueue("rest:" + value)
         await FitRestAdjust.apply(value)
+        return .result()
+    }
+}
+
+/// Pause / Resume on the workout-clock Live Activity. Runs in the app's process.
+@available(iOS 17.0, *)
+struct FitClockToggleIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Pause or resume workout clock"
+    static var description = IntentDescription("Pauses or resumes the workout clock in Fit Note.")
+    static var openAppWhenRun: Bool = false
+    static var isDiscoverable: Bool = false
+
+    func perform() async throws -> some IntentResult {
+        FitShared.enqueue("clock:toggle")
+        await FitClockAdjust.toggle()
         return .result()
     }
 }

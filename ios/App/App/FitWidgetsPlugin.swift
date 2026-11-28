@@ -18,6 +18,8 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "takeActions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startRest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopRest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startTimer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopTimer", returnType: CAPPluginReturnPromise),
     ]
 
     static let eventName = "fitAction"
@@ -110,33 +112,99 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["actions": FitShared.drain()])
     }
 
-    /// Live Activity / Dynamic Island for the rest timer. endsAt = epoch milliseconds, total = seconds.
+    // MARK: live timers (docs/NATIVE-CONTRACT.md §1b)
+
+    static let timerIds = ["rest", "workout", "interval"]
+
+    /// Rest timer (v1): the same as startTimer with id "rest", mode "down". endsAt = epoch ms, total = seconds.
     @objc func startRest(_ call: CAPPluginCall) {
-        guard let endsAtMs = call.getDouble("endsAt"), endsAtMs.isFinite, endsAtMs > 0 else {
+        let title = String((call.getString("title") ?? "Rest").prefix(60))
+        startLive(call, id: "rest", mode: "down", title: title, subtitle: "", emoji: "", color: "#64D2FF",
+                  endsAtMs: call.getDouble("endsAt"), totalRaw: call.getDouble("total"), startedAtMs: nil,
+                  paused: false, pausedText: "")
+    }
+
+    @objc func stopRest(_ call: CAPPluginCall) {
+        stopLive(call, id: "rest")
+    }
+
+    /// Any timer as a Live Activity / Dynamic Island. Calling it again with the same id updates it in place.
+    @objc func startTimer(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), FitWidgetsPlugin.timerIds.contains(id) else {
             call.resolve(["ok": false])
             return
         }
-        let totalRaw = call.getDouble("total") ?? 0
-        let total = totalRaw.isFinite ? Int(max(1, min(86_400, totalRaw.rounded()))) : 1
-        let title = String((call.getString("title") ?? "Rest").prefix(60))
-        let endsAt = Date(timeIntervalSince1970: endsAtMs / 1000)
-        guard endsAt > Date() else {
+        let mode = call.getString("mode") == "up" ? "up" : "down"
+        let title = String((call.getString("title") ?? "").prefix(60))
+        let subtitle = String((call.getString("subtitle") ?? "").prefix(80))
+        let emoji = String((call.getString("emoji") ?? "").prefix(2))
+        let color = FitWidgetsPlugin.hex(call.getString("color"))
+        let pausedText = String((call.getString("pausedText") ?? "").prefix(12))
+        startLive(call, id: id, mode: mode, title: title, subtitle: subtitle, emoji: emoji, color: color,
+                  endsAtMs: call.getDouble("endsAt"), totalRaw: call.getDouble("total"), startedAtMs: call.getDouble("startedAt"),
+                  paused: call.getBool("paused") ?? false, pausedText: pausedText)
+    }
+
+    @objc func stopTimer(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), FitWidgetsPlugin.timerIds.contains(id) else {
             call.resolve(["ok": false])
             return
+        }
+        stopLive(call, id: id)
+    }
+
+    /// "#RRGGBB" or the accent red
+    static func hex(_ raw: String?) -> String {
+        let fallback = "#FF453A"
+        guard let s = raw?.trimmingCharacters(in: .whitespaces), s.count == 7, s.hasPrefix("#"),
+              UInt32(s.dropFirst(), radix: 16) != nil else { return fallback }
+        return s.uppercased()
+    }
+
+    private static func date(_ ms: Double?) -> Date? {
+        guard let ms = ms, ms.isFinite, ms > 0 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
+    }
+
+    private func startLive(_ call: CAPPluginCall, id: String, mode: String, title: String, subtitle: String, emoji: String,
+                           color: String, endsAtMs: Double?, totalRaw: Double?, startedAtMs: Double?, paused: Bool, pausedText: String) {
+        let now = Date()
+        let endsAt = FitWidgetsPlugin.date(endsAtMs)
+        let startedAt = FitWidgetsPlugin.date(startedAtMs)
+        // a running timer needs its date: a countdown one that is still ahead, a clock one to count from
+        if !paused {
+            if mode == "down" {
+                guard let end = endsAt, end > now else {
+                    call.resolve(["ok": false])
+                    return
+                }
+            } else if startedAt == nil {
+                call.resolve(["ok": false])
+                return
+            }
+        }
+        var total = 0
+        if let t = totalRaw, t.isFinite {
+            total = Int(max(0, min(86_400, t.rounded())))
+        }
+        if total <= 0, mode == "down", let end = endsAt, end > now {
+            total = max(1, Int(end.timeIntervalSince(now).rounded()))
         }
         if #available(iOS 16.2, *) {
+            let state = FitTimerAttributes.ContentState(
+                id: id, mode: mode, title: title, subtitle: subtitle, emoji: emoji, colorHex: color,
+                endsAt: endsAt, startedAt: startedAt, total: total, paused: paused, pausedText: pausedText)
             DispatchQueue.main.async {
-                let ok = FitRestLive.start(endsAt: endsAt, total: total, title: title)
-                call.resolve(["ok": ok])
+                call.resolve(["ok": FitTimerLive.start(state)])
             }
         } else {
             call.resolve(["ok": false])
         }
     }
 
-    @objc func stopRest(_ call: CAPPluginCall) {
+    private func stopLive(_ call: CAPPluginCall, id: String) {
         if #available(iOS 16.2, *) {
-            FitRestLive.stop()
+            FitTimerLive.stop(id)
             call.resolve(["ok": true])
         } else {
             call.resolve(["ok": false])
@@ -144,37 +212,39 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// Starts, updates and ends the rest-timer Live Activity. Fails soft: returns false when Live Activities
-/// are turned off or the system refuses.
+/// Starts, updates and ends the timer Live Activities (one per id). Fails soft: returns false when
+/// Live Activities are turned off or the system refuses.
 @available(iOS 16.2, *)
-enum FitRestLive {
-    static func start(endsAt: Date, total: Int, title: String) -> Bool {
+enum FitTimerLive {
+    static func start(_ state: FitTimerAttributes.ContentState) -> Bool {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
-        let state = FitRestAttributes.ContentState(endsAt: endsAt, total: total, title: title)
-        let content = ActivityContent(state: state, staleDate: endsAt)
-        let all = Activity<FitRestAttributes>.activities
-        let live = all.filter { $0.activityState == .active || $0.activityState == .stale }
+        // a countdown turns "stale" when it reaches zero, which lets the view show that it is over
+        let staleDate: Date? = state.isCountdown ? state.endsAt : nil
+        let content = ActivityContent(state: state, staleDate: staleDate)
+        let mine = Activity<FitTimerAttributes>.activities.filter { $0.attributes.id == state.id }
+        let live = mine.filter { $0.activityState == .active || $0.activityState == .stale }
         if let first = live.first {
+            // update in place: the Dynamic Island keeps its shape and animates to the new state
             Task {
                 await first.update(content)
-                for other in all where other.id != first.id {
+                for other in mine where other.id != first.id {
                     await other.end(nil, dismissalPolicy: .immediate)
                 }
             }
             return true
         }
         do {
-            _ = try Activity<FitRestAttributes>.request(attributes: FitRestAttributes(name: "rest"), content: content, pushType: nil)
+            _ = try Activity<FitTimerAttributes>.request(attributes: FitTimerAttributes(id: state.id), content: content, pushType: nil)
             return true
         } catch {
             return false
         }
     }
 
-    static func stop() {
-        let all = Activity<FitRestAttributes>.activities
+    static func stop(_ id: String) {
+        let mine = Activity<FitTimerAttributes>.activities.filter { $0.attributes.id == id }
         Task {
-            for activity in all {
+            for activity in mine {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }

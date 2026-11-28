@@ -92,6 +92,8 @@ export function Plans() {
 
   const use = (p: Preview) => {
     void applyPlanDays(p.name, p.emoji, p.days)
+    // Counts once per person, so the owner can see which shared plans are popular.
+    if (p.communityId) void import('../sync/community').then((m) => m.markTemplateUsed(p.communityId!)).catch(() => {})
     setOpen(null)
     celebrate()
     toast('🗓️', `${p.name} is your plan`)

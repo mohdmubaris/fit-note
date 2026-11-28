@@ -3,7 +3,7 @@
  * reading profile documents safely, searching / sorting, totals, leaderboards and turning a decoded
  * synced copy into plain tables.
  */
-import { DAY, startOfWeek } from '../logic/dates'
+import { DAY, dayKey, startOfWeek } from '../logic/dates'
 import type { Row, Snapshot } from '../sync/core'
 import { MAX_BEST, type BestLift, type Platform, type ProfileStats, type UserProfile } from '../sync/profile'
 
@@ -191,7 +191,17 @@ export interface WorkoutView {
   exercises: { exercise: string; sets: SetView[] }[]
 }
 export interface BodyView { at: number; weightKg?: number; measurements: string }
+export interface MacroView { kcal: number; protein: number; carbs: number; fat: number }
+export interface DietView extends MacroView { id: number; name: string; emoji: string; active: boolean; meals: { name: string; items: ({ name: string; amount: string } & MacroView)[] }[] }
+export interface FoodDayView extends MacroView { day: string; entries: ({ at: number; name: string } & MacroView)[] }
+/** What the person told the app about themselves (from the synced settings). */
+export interface BodyProfileView { heightCm?: number; birthYear?: number; sex: string; activity: string; dietPref: string; kcalTarget?: number; goal: string; weightKg?: number }
 export interface DataView {
+  bodyProfile: BodyProfileView
+  diets: DietView[]
+  /** the food log by day, newest day first (at most `maxFoodDays`) */
+  foodDays: FoodDayView[]
+  foodCount: number
   plans: PlanView[]
   workouts: WorkoutView[]
   /** how many workouts the copy holds in total (the list above may be cut) */
@@ -221,7 +231,7 @@ export function showValue(v: unknown, max = 160): string {
  * settings. `builtinNames` gives the names of the built-in exercises (a copy only carries the
  * exercises a person added or changed).
  */
-export function viewSnapshot(snap: Snapshot, builtinNames: ReadonlyMap<number, string>, maxWorkouts = 60): DataView {
+export function viewSnapshot(snap: Snapshot, builtinNames: ReadonlyMap<number, string>, maxWorkouts = 60, maxFoodDays = 14): DataView {
   const names = new Map(builtinNames)
   const exercises = alive(snap.tables.exercises)
   for (const e of exercises) if (str(e.name)) names.set(e.id, str(e.name, 80))
@@ -286,7 +296,49 @@ export function viewSnapshot(snap: Snapshot, builtinNames: ReadonlyMap<number, s
 
   const settings = Object.keys(snap.settings).sort().map((key) => ({ key, value: showValue(snap.settings[key].v) }))
 
+  const macros = (o: Record<string, unknown>): MacroView => ({ kcal: Math.round(num(o.kcal)), protein: Math.round(num(o.protein)), carbs: Math.round(num(o.carbs)), fat: Math.round(num(o.fat)) })
+  const addMacros = (a: MacroView, b: MacroView): MacroView => ({ kcal: a.kcal + b.kcal, protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat })
+  const zero: MacroView = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+
+  const diets: DietView[] = alive(snap.tables.diets).map((d) => {
+    const meals = (Array.isArray(d.meals) ? (d.meals as unknown[]) : []).map((m, i) => {
+      const meal = (m && typeof m === 'object' ? m : {}) as Record<string, unknown>
+      return {
+        name: str(meal.name, 80) || `Meal ${i + 1}`,
+        items: (Array.isArray(meal.items) ? (meal.items as unknown[]) : []).map((it) => {
+          const item = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>
+          return { name: str(item.name, 80) || 'Food', amount: num(item.qty) > 0 ? `${num(item.qty)} ${str(item.unit, 12)}`.trim() : '', ...macros(item) }
+        }),
+      }
+    })
+    const total = meals.flatMap((m) => m.items).reduce(addMacros, zero)
+    return { id: d.id, name: str(d.name, 80) || 'Diet', emoji: str(d.emoji, 16), active: d.active === 1, meals, ...total }
+  }).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+
+  const allFood = alive(snap.tables.food).sort((a, b) => num(b.at) - num(a.at))
+  const foodDays: FoodDayView[] = []
+  for (const f of allFood) {
+    const day = dayKey(num(f.at))
+    let cur = foodDays[foodDays.length - 1]
+    if (!cur || cur.day !== day) {
+      if (foodDays.length >= maxFoodDays) break
+      cur = { day, entries: [], ...zero }
+      foodDays.push(cur)
+    }
+    const entry = { at: num(f.at), name: str(f.name, 80) || 'Food', ...macros(f) }
+    cur.entries.push(entry)
+    Object.assign(cur, addMacros(cur, entry))
+  }
+
+  const setting = (key: string): unknown => snap.settings[key]?.v
+  const bodyProfile: BodyProfileView = {
+    heightCm: optional(setting('heightCm')), birthYear: optional(setting('birthYear')), kcalTarget: optional(setting('kcalTarget')),
+    sex: str(setting('sex'), 20), activity: str(setting('activity'), 20), dietPref: str(setting('dietPref'), 20), goal: str(setting('goal'), 20),
+    weightKg: body.find((b) => b.weightKg !== undefined)?.weightKg,
+  }
+
   return {
+    bodyProfile, diets, foodDays, foodCount: allFood.length,
     plans, workouts, workoutCount: allWorkouts.length, body, settings,
     counts: { exercises: exercises.length, sets: allSets.length, water: alive(snap.tables.water).length, steps: alive(snap.tables.steps).length },
   }
@@ -309,6 +361,8 @@ export function fmtAgo(ms: number, now: number = Date.now()): string {
   if (d < 60 * DAY) return `${Math.floor(d / DAY)} d ago`
   return fmtDate(ms)
 }
+
+export const fmtMacros = (m: MacroView): string => `${fmtInt(m.kcal)} kcal · P ${fmtInt(m.protein)} g · C ${fmtInt(m.carbs)} g · F ${fmtInt(m.fat)} g`
 
 export function fmtSet(s: SetView): string {
   const parts: string[] = []

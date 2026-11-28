@@ -21,7 +21,7 @@ healthkit = %w[1 true yes].include?(ENV['FIT_HEALTHKIT'].to_s.downcase)
 
 # 1) native plugins + view controller in the app target
 app_group = project.main_group.children.find { |g| g.respond_to?(:path) && g.path == 'App' && g.isa == 'PBXGroup' } or abort('App group not found')
-%w[MainViewController.swift FitWidgetsPlugin.swift FitIntents.swift FitHealthPlugin.swift].each do |name|
+%w[MainViewController.swift FitWidgetsPlugin.swift FitIntents.swift FitHealthPlugin.swift FitStepsPlugin.swift].each do |name|
   next if app_group.files.any? { |f| f.path == name }
   ref = app_group.new_reference(name)
   app.source_build_phase.add_file_reference(ref)

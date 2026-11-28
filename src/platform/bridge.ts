@@ -5,7 +5,7 @@ import { addWater, logWeight, setSteps } from '../db/actions'
 import { activeWorkout, live, startPlanDay, toggleClock } from '../db/workouts'
 import { workoutElapsedMs } from '../logic/workoutMath'
 import { fmtDuration } from '../logic/units'
-import { DAY, dayKey, startOfDay, weekKeys } from '../logic/dates'
+import { DAY, dayKey, startOfDay, startOfWeek, weekKeys } from '../logic/dates'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
 import { currentStreak } from '../logic/streak'
 import { buildSummary, parseAction, type Summary } from '../logic/summary'
@@ -15,7 +15,7 @@ import { onRestChange, rest } from '../state/rest'
 import { loadSettings } from '../state/settings'
 import { setHapticImpl } from '../ui/motion'
 import { toast } from '../ui/feedback'
-import { applySchedule, cancelRest, scheduleRest } from './notify'
+import { applySchedule, cancelRest, scheduleRest, type NotifyContext } from './notify'
 
 // ---------------------------------------------------------------- plugins (docs/NATIVE-CONTRACT.md)
 
@@ -125,6 +125,45 @@ export function pushSummary(): void {
   pushTimer = setTimeout(() => {
     void currentSummary().then((sum) => safe(() => FitWidgets.setSummary({ json: JSON.stringify(sum) })))
   }, 400)
+}
+
+// ---------------------------------------------------------------- what reminders need to know
+
+/** Today in a form the reminder planner understands (src/platform/notify.ts). */
+export async function reminderContext(): Promise<NotifyContext> {
+  const sum = await currentSummary()
+  const s = await loadSettings()
+  const now = Date.now()
+  const sod = startOfDay(now)
+  const weekStart = startOfWeek(now)
+  const plan = live(await db.plans.where('active').equals(1).toArray())[0]
+  const done = live(await db.workouts.where('startedAt').aboveOrEqual(sod - 400 * DAY).toArray()).filter((w) => w.endedAt)
+  const upcoming: string[] = []
+  if (plan?.days.length) {
+    const first = nextDayIndex(plan, done)
+    for (let i = 0; i < Math.min(7, plan.days.length * 2); i++) upcoming.push(plan.days[(first + i) % plan.days.length].name)
+  }
+  const diet = live(await db.diets.where('active').equals(1).toArray())[0]
+  const food = live(await db.food.where('at').aboveOrEqual(sod).toArray())
+  const ticked = new Set(food.map((f) => f.meal).filter(Boolean))
+  const weekIds = new Set(done.filter((w) => w.startedAt >= weekStart).map((w) => w.id))
+  const weekSets = live(await db.sets.where('at').aboveOrEqual(weekStart).toArray()).filter((x) => x.done && !x.warm && weekIds.has(x.workoutId))
+  const volumeKg = weekSets.reduce((acc, x) => acc + (x.kg ?? 0) * (x.reps ?? 0), 0)
+  const todayIndex = (new Date(now).getDay() + 6) % 7
+  return {
+    upcoming,
+    trainedToday: !!sum.week.days[todayIndex],
+    streak: sum.streak,
+    waterMl: sum.rings.water.value,
+    waterGoalMl: sum.rings.water.goal,
+    weighedToday: live(await db.body.where('at').aboveOrEqual(sod).toArray()).some((x) => x.weightKg != null),
+    meals: diet?.meals.map((m) => ({ name: m.name, text: m.items.slice(0, 3).map((i) => i.name).join(', '), kcal: m.items.reduce((acc, i) => acc + i.kcal, 0) })),
+    mealsTicked: diet ? diet.meals.filter((_, i) => ticked.has(`${diet.id}:${i}`)).map((m) => m.name) : [],
+    foodLoggedToday: food.length > 0,
+    steps: sum.rings.steps.value,
+    stepsGoal: sum.rings.steps.goal,
+    week: { workouts: weekIds.size, volume: Math.round(s.weightUnit === 'lb' ? volumeKg * 2.2046226218 : volumeKg), unit: s.weightUnit, prs: weekSets.filter((x) => x.isPR).length },
+  }
 }
 
 // ---------------------------------------------------------------- actions ← widgets, tiles, shortcuts, tray
@@ -257,20 +296,8 @@ export function initBridge(): void {
   })
 
   // Whenever today changes: refresh widgets and re-plan reminders (never asks for permission).
-  liveQuery(currentSummary).subscribe({
-    next: (sum) => {
-      pushSummary()
-      const todayIndex = (new Date().getDay() + 6) % 7
-      void applySchedule({
-        upcoming: sum.next ? [sum.next.name] : [],
-        trainedToday: !!sum.week.days[todayIndex],
-        streak: sum.streak,
-        waterMl: sum.rings.water.value,
-        waterGoalMl: sum.rings.water.goal,
-      }).catch(() => {})
-    },
-    error: () => {},
-  })
+  liveQuery(currentSummary).subscribe({ next: () => pushSummary(), error: () => {} })
+  liveQuery(reminderContext).subscribe({ next: (ctx) => void applySchedule(ctx).catch(() => {}), error: () => {} })
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void applySchedule().catch(() => {}) })
 
   // Workout clock → Dynamic Island / Lock Screen / ongoing notification.

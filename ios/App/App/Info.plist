@@ -33,6 +33,8 @@
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSMotionUsageDescription</key>
+	<string>Fit Note counts your steps with your iPhone's motion sensor to fill your Steps ring and track walks and runs. The data stays on your phone.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Fit Note reads your steps, active energy, body weight and resting heart rate from Apple Health to fill your daily rings. The data stays on your phone.</string>
 	<key>NSHealthUpdateUsageDescription</key>

@@ -72,7 +72,8 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" out/Payload/
-          echo "Widgets inside the app:"; ls out/Payload/App.app/PlugIns || echo "(none)"
+          echo "Widgets inside the app:"; test -d out/Payload/App.app/PlugIns/FitWidget.appex || { echo "::error::FitWidget.appex is missing from the app"; exit 1; }
+          ls out/Payload/App.app/PlugIns
           cd out && zip -qry FitNote-unsigned.ipa Payload && rm -rf Payload && ls -la
 
       - uses: actions/upload-artifact@v4

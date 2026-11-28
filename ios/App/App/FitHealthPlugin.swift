@@ -26,8 +26,33 @@ public class FitHealthPlugin: CAPPlugin, CAPBridgedPlugin {
         return false
     }()
 
-    private static var usable: Bool {
+    static var usable: Bool {
         HKHealthStore.isHealthDataAvailable() && entitled
+    }
+
+    /// set once the user has been through the Health permission sheet
+    static let connectedKey = "fit.health.connected"
+    private static let sharedStore = HKHealthStore()
+    static var connected: Bool { usable && UserDefaults.standard.bool(forKey: connectedKey) }
+
+    /// Today's steps from Apple Health (iPhone + Apple Watch, merged by iOS). nil when Health is not
+    /// connected, reading is not allowed, or there is no data. Used by FitStepsPlugin.
+    static func stepsToday(_ completion: @escaping (Double?) -> Void) {
+        guard connected, let type = HKObjectType.quantityType(forIdentifier: .stepCount) else {
+            completion(nil)
+            return
+        }
+        let now = Date()
+        let predicate = HKQuery.predicateForSamples(withStart: Calendar.current.startOfDay(for: now), end: now, options: .strictStartDate)
+        let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate, options: .cumulativeSum) { _, stats, _ in
+            let v = stats?.sumQuantity()?.doubleValue(for: HKUnit.count())
+            if let v = v, v.isFinite, v > 0 {
+                completion(v.rounded())
+            } else {
+                completion(nil)
+            }
+        }
+        sharedStore.execute(query)
     }
 
     private lazy var store = HKHealthStore()
@@ -64,7 +89,9 @@ public class FitHealthPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         store.requestAuthorization(toShare: shareTypes, read: readTypes) { ok, error in
-            call.resolve(["granted": ok && error == nil])
+            let granted = ok && error == nil
+            if granted { UserDefaults.standard.set(true, forKey: FitHealthPlugin.connectedKey) }
+            call.resolve(["granted": granted])
         }
     }
 

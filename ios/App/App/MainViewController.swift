@@ -6,5 +6,6 @@ class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(FitWidgetsPlugin())
         bridge?.registerPluginInstance(FitHealthPlugin())
+        bridge?.registerPluginInstance(FitStepsPlugin())
     }
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
-  applySchedule, ensurePermission, NOTIF_KINDS, permissionState, platform, playTone, saveReminders, sendTest,
-  toneEmoji, toneName, TONES, useReminders,
-  type KindPref, type NotifKind, type PermissionState, type Reminders as ReminderSettings, type ToneKey,
+  applySchedule, ensurePermission, isPaused, MEALS, NOTIF_KINDS, PAUSE_FOREVER, pauseUntil, permissionState, platform, playTone,
+  saveReminders, sendTest, toneEmoji, toneName, TONES, useReminders,
+  type KindPref, type MealKey, type NotifKind, type PermissionState, type Reminders as ReminderSettings, type ToneKey,
 } from '../platform/notify'
 import { Icon } from '../ui/Icon'
 import { KeypadSheet } from '../ui/Keypad'
@@ -29,17 +29,38 @@ function TimeInput({ value, label, onChange }: { value: string; label: string; o
   return (
     <input
       className="field" type="time" aria-label={label} style={timeStyle} value={value}
+      onClick={(e) => e.stopPropagation()}
       onChange={(e) => { if (e.target.value) onChange(e.target.value) }}
     />
   )
 }
 
-/** Settings → Reminders: every reminder, its time, Priority / Time Sensitive, tone and quiet hours. */
+function DaySelect({ value, label, onChange }: { value: number; label: string; onChange: (day: number) => void }) {
+  return (
+    <select className="field" aria-label={label} style={{ width: 'auto', height: 40 }} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {DAY_ORDER.map((d) => <option key={d} value={d}>{DAYS[d]}</option>)}
+    </select>
+  )
+}
+
+/** Space between two lists that share one section label. */
+const Gap = () => <div style={{ height: 12 }} aria-hidden="true" />
+
+function pausedText(until: number): string {
+  if (until >= PAUSE_FOREVER) return 'Paused until you turn it back on'
+  const d = new Date(until)
+  const midnight = d.getHours() === 0 && d.getMinutes() === 0
+  const day = d.toLocaleDateString(undefined, { weekday: 'long' })
+  return midnight ? `Paused until ${day}` : `Paused until ${day}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+}
+
+/** Settings → Reminders: every reminder, its time, Priority / Time Sensitive, tone, pause and quiet hours. */
 export function Reminders() {
   const r = useReminders()
   const [perm, setPerm] = useState<PermissionState>('granted')
   const [toneFor, setToneFor] = useState<NotifKind | null>(null)
   const [everyOpen, setEveryOpen] = useState(false)
+  const [pauseOpen, setPauseOpen] = useState(false)
   const plat = platform()
   const priorityName = plat === 'ios' ? 'Time Sensitive' : 'Priority'
 
@@ -69,6 +90,9 @@ export function Reminders() {
     // switching something on is a tap → a good moment to ask, once
     if (patch.on && perm === 'prompt') void ask()
   }
+  const setMeal = (key: MealKey, patch: Partial<{ on: boolean; at: string }>) => {
+    void save({ ...r, meals: { ...r.meals, [key]: { ...r.meals[key], ...patch } } })
+  }
   const toggleDay = (d: number) => {
     haptic()
     const days = r.workout.days.includes(d) ? r.workout.days.filter((x) => x !== d) : [...r.workout.days, d]
@@ -81,42 +105,48 @@ export function Reminders() {
     toast(toneEmoji(sound), `Sound: ${toneName(sound)}`)
     setToneFor(null)
   }
-  const test = async () => {
+  const test = async (kind: NotifKind) => {
     const p = perm === 'prompt' ? await ask() : perm
     if (p !== 'granted') { toast('🔔', p === 'unsupported' ? "This browser can't show notifications" : 'Allow notifications first'); return }
-    toast('🔔', (await sendTest('workout')) ? 'Sent — check your notifications' : "Couldn't send — try again")
+    toast('🔔', (await sendTest(kind)) ? 'Sent — check your notifications' : "Couldn't send — try again")
+  }
+  const pause = (choice: 'tomorrow' | 'week' | 'forever') => {
+    void save({ ...r, pausedUntil: pauseUntil(choice) })
+    setPauseOpen(false)
+    toast('⏸', choice === 'tomorrow' ? 'Paused until tomorrow' : choice === 'week' ? 'Paused for a week' : 'Reminders paused')
   }
 
+  const paused = isPaused(r)
   const meta = (kind: NotifKind) => NOTIF_KINDS.find((k) => k.kind === kind)!
-  /** Rows every kind shares: priority + tone. */
-  const common = (kind: NotifKind) => {
+  const current = toneFor ? r.kinds[toneFor].sound : undefined
+
+  /** One list per kind: the switch, and — only while it is on — its own rows, priority, sound and a test. */
+  const kindList = (kind: NotifKind, details?: ReactNode) => {
+    const m = meta(kind)
     const k = r.kinds[kind]
     return (
-      <>
-        <Row
-          emoji="⏰" title={priorityName}
-          sub={plat === 'ios' ? 'Stays on the Lock Screen, comes through Focus' : 'Pops up on screen'}
-          end={<Toggle on={k.priority} label={`${meta(kind).title}: ${priorityName}`} onChange={(priority) => setKind(kind, { priority })} />}
-        />
-        <Row emoji={toneEmoji(k.sound)} title="Sound" end={toneName(k.sound)} chevron onClick={() => setToneFor(kind)} />
-      </>
+      <List>
+        <Row emoji={m.emoji} title={m.title} sub={m.sub} end={<Toggle on={k.on} label={m.title} onChange={(on) => setKind(kind, { on })} />} />
+        {k.on && (
+          <>
+            {details}
+            <Row
+              emoji="⏰" title={priorityName}
+              sub={plat === 'ios' ? 'Stays on the Lock Screen, comes through Focus' : 'Pops up on screen'}
+              end={<Toggle on={k.priority} label={`${m.title}: ${priorityName}`} onChange={(priority) => setKind(kind, { priority })} />}
+            />
+            <Row emoji={toneEmoji(k.sound)} title="Sound" end={toneName(k.sound)} chevron onClick={() => setToneFor(kind)} />
+            <Row emoji="🔔" title="Send a test" chevron onClick={() => void test(kind)} />
+          </>
+        )}
+      </List>
     )
   }
-  const head = (kind: NotifKind) => {
-    const m = meta(kind)
-    return (
-      <Row
-        emoji={m.emoji} title={m.title} sub={m.sub}
-        end={<Toggle on={r.kinds[kind].on} label={m.title} onChange={(on) => setKind(kind, { on })} />}
-      />
-    )
-  }
-  const current = toneFor ? r.kinds[toneFor].sound : undefined
 
   return (
     <Screen title="Reminders" pushed>
       {perm !== 'granted' && (
-        <Card glassy style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 4 }}>
+        <Card glassy style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
           <span aria-hidden="true" style={{ fontSize: 32, lineHeight: 1 }}>🔔</span>
           <div className="grow">
             <div style={{ font: '650 17px var(--font)' }}>Allow notifications</div>
@@ -132,78 +162,84 @@ export function Reminders() {
         </Card>
       )}
 
-      <Label>Workout</Label>
       <List>
-        {head('workout')}
-        {r.kinds.workout.on && (
-          <>
-            <Row emoji="🕕" title="Time" end={<TimeInput value={r.workout.at} label="Workout reminder time" onChange={(at) => void save({ ...r, workout: { ...r.workout, at } })} />} />
-            <div className="row" style={{ justifyContent: 'space-between', gap: 4, paddingTop: 10, paddingBottom: 10 }} role="group" aria-label="Training days">
-              {DAY_ORDER.map((d) => {
-                const on = r.workout.days.includes(d)
-                return (
-                  <button key={d} type="button" aria-label={DAYS[d]} aria-pressed={on} style={dayBtn(on)} onClick={() => toggleDay(d)}>
-                    {DAYS[d][0]}
-                  </button>
-                )
-              })}
-            </div>
-            {common('workout')}
-          </>
-        )}
+        <Row
+          emoji="⏸" title="Pause all reminders"
+          sub={paused && r.pausedUntil != null ? pausedText(r.pausedUntil) : 'Take a break — the rest timer still rings'}
+          end={<Toggle on={paused} label="Pause all reminders" onChange={(on) => { if (on) setPauseOpen(true); else { void save({ ...r, pausedUntil: null }); toast('▶️', 'Reminders are back on') } }} />}
+        />
       </List>
 
-      <Label>Rest timer</Label>
-      <List>
-        {head('rest')}
-        {r.kinds.rest.on && common('rest')}
-      </List>
+      <Label>Training</Label>
+      {kindList('workout', (
+        <>
+          <Row emoji="🕕" title="Time" end={<TimeInput value={r.workout.at} label="Workout reminder time" onChange={(at) => void save({ ...r, workout: { ...r.workout, at } })} />} />
+          <div className="row" style={{ justifyContent: 'space-between', gap: 4, paddingTop: 10, paddingBottom: 10 }} role="group" aria-label="Training days">
+            {DAY_ORDER.map((d) => {
+              const on = r.workout.days.includes(d)
+              return (
+                <button key={d} type="button" aria-label={DAYS[d]} aria-pressed={on} style={dayBtn(on)} onClick={() => toggleDay(d)}>
+                  {DAYS[d][0]}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      ))}
+      <Gap />
+      {kindList('plan', (
+        <Row emoji="🌅" title="Time" sub="On your training days" end={<TimeInput value={r.plan.at} label="Today's plan reminder time" onChange={(at) => void save({ ...r, plan: { at } })} />} />
+      ))}
+      <Gap />
+      {kindList('rest')}
+      <Gap />
+      {kindList('streak', (
+        <Row emoji="🌆" title="Time" end={<TimeInput value={r.streak.at} label="Streak reminder time" onChange={(at) => void save({ ...r, streak: { at } })} />} />
+      ))}
 
-      <Label>Water</Label>
-      <List>
-        {head('water')}
-        {r.kinds.water.on && (
-          <>
-            <Row emoji="🌅" title="From" end={<TimeInput value={r.water.start} label="Water reminders from" onChange={(start) => void save({ ...r, water: { ...r.water, start } })} />} />
-            <Row emoji="🌙" title="Until" end={<TimeInput value={r.water.end} label="Water reminders until" onChange={(end) => void save({ ...r, water: { ...r.water, end } })} />} />
-            <Row emoji="🔁" title="Every" end={`${r.water.everyHours} h`} chevron onClick={() => setEveryOpen(true)} />
-            {common('water')}
-          </>
-        )}
-      </List>
+      <Label>Food & water</Label>
+      {kindList('meals', MEALS.map((m) => (
+        <Row
+          key={m.key} emoji={m.emoji} title={m.label}
+          end={
+            <>
+              {r.meals[m.key].on && <TimeInput value={r.meals[m.key].at} label={`${m.label} reminder time`} onChange={(at) => setMeal(m.key, { at })} />}
+              <Toggle on={r.meals[m.key].on} label={`${m.label} reminder`} onChange={(on) => setMeal(m.key, { on })} />
+            </>
+          }
+        />
+      )))}
+      <Gap />
+      {kindList('food', (
+        <Row emoji="🌙" title="Time" end={<TimeInput value={r.food.at} label="Food log reminder time" onChange={(at) => void save({ ...r, food: { at } })} />} />
+      ))}
+      <Gap />
+      {kindList('water', (
+        <>
+          <Row emoji="🌅" title="From" end={<TimeInput value={r.water.start} label="Water reminders from" onChange={(start) => void save({ ...r, water: { ...r.water, start } })} />} />
+          <Row emoji="🌙" title="Until" end={<TimeInput value={r.water.end} label="Water reminders until" onChange={(end) => void save({ ...r, water: { ...r.water, end } })} />} />
+          <Row emoji="🔁" title="Every" end={`${r.water.everyHours} h`} chevron onClick={() => setEveryOpen(true)} />
+        </>
+      ))}
 
-      <Label>Streak</Label>
-      <List>
-        {head('streak')}
-        {r.kinds.streak.on && (
-          <>
-            <Row emoji="🌆" title="Time" end={<TimeInput value={r.streak.at} label="Streak reminder time" onChange={(at) => void save({ ...r, streak: { at } })} />} />
-            {common('streak')}
-          </>
-        )}
-      </List>
-
-      <Label>Weigh-in</Label>
-      <List>
-        {head('weigh')}
-        {r.kinds.weigh.on && (
-          <>
-            <Row
-              emoji="📅" title="Day"
-              end={
-                <select
-                  className="field" aria-label="Weigh-in day" style={{ width: 'auto', height: 40 }} value={r.weigh.day}
-                  onChange={(e) => void save({ ...r, weigh: { ...r.weigh, day: Number(e.target.value) } })}
-                >
-                  {DAY_ORDER.map((d) => <option key={d} value={d}>{DAYS[d]}</option>)}
-                </select>
-              }
-            />
-            <Row emoji="🕗" title="Time" end={<TimeInput value={r.weigh.at} label="Weigh-in reminder time" onChange={(at) => void save({ ...r, weigh: { ...r.weigh, at } })} />} />
-            {common('weigh')}
-          </>
-        )}
-      </List>
+      <Label>Activity & body</Label>
+      {kindList('steps', (
+        <Row emoji="🕒" title="Time" end={<TimeInput value={r.steps.at} label="Steps reminder time" onChange={(at) => void save({ ...r, steps: { at } })} />} />
+      ))}
+      <Gap />
+      {kindList('weigh', (
+        <>
+          <Row emoji="📅" title="Day" end={<DaySelect value={r.weigh.day} label="Weigh-in day" onChange={(day) => void save({ ...r, weigh: { ...r.weigh, day } })} />} />
+          <Row emoji="🕗" title="Time" end={<TimeInput value={r.weigh.at} label="Weigh-in reminder time" onChange={(at) => void save({ ...r, weigh: { ...r.weigh, at } })} />} />
+        </>
+      ))}
+      <Gap />
+      {kindList('summary', (
+        <>
+          <Row emoji="📅" title="Day" end={<DaySelect value={r.summary.day} label="Weekly summary day" onChange={(day) => void save({ ...r, summary: { ...r.summary, day } })} />} />
+          <Row emoji="🕕" title="Time" end={<TimeInput value={r.summary.at} label="Weekly summary time" onChange={(at) => void save({ ...r, summary: { ...r.summary, at } })} />} />
+        </>
+      ))}
 
       <Label>Quiet hours</Label>
       <List>
@@ -219,10 +255,6 @@ export function Reminders() {
         )}
       </List>
 
-      <Label>Try it</Label>
-      <List>
-        <Row emoji="🔔" title="Send a test notification" sub="Uses the workout sound" chevron onClick={() => void test()} />
-      </List>
       <p className="sub" style={{ margin: '12px 18px 0' }}>
         {plat === 'web'
           ? 'On the website and Windows, reminders show while Fit Note is open. The phone apps deliver them even when the app is closed.'
@@ -236,6 +268,15 @@ export function Reminders() {
         presets={[1, 2, 3, 4].map((h) => ({ label: `${h} h`, value: h }))}
         onSubmit={(v) => void save({ ...r, water: { ...r.water, everyHours: Math.min(12, Math.max(1, Math.round(v))) } })}
       />
+
+      <Sheet open={pauseOpen} onClose={() => setPauseOpen(false)} title="Pause all reminders">
+        <p className="sub" style={{ textAlign: 'center', margin: '0 12px 16px' }}>They start again by themselves. The rest timer still rings.</p>
+        <div className="stack" style={{ gap: 10 }}>
+          <Btn variant="primary" block onClick={() => pause('tomorrow')}>Until tomorrow</Btn>
+          <Btn block onClick={() => pause('week')}>For a week</Btn>
+          <Btn block onClick={() => pause('forever')}>Until I turn it back on</Btn>
+        </div>
+      </Sheet>
 
       <Sheet open={!!toneFor} onClose={() => setToneFor(null)} title={toneFor ? `Sound · ${meta(toneFor).title}` : 'Sound'}>
         <p className="sub" style={{ margin: '0 4px 12px' }}>Tap ▶ to listen, tap the name to choose.</p>

@@ -289,7 +289,13 @@ function DeleteSheet({ open, onClose, user }: { open: boolean; onClose: () => vo
     if (needsPassword && !password) { setError('Enter your password to confirm.'); return }
     setBusy(true); setError('')
     try {
-      await deleteAccount(needsPassword ? password : undefined, deleteCloudData)
+      await deleteAccount(needsPassword ? password : undefined, async () => {
+        // Remove everything this account put online: shared plans, the profile, then the synced copy.
+        const community = await import('../sync/community')
+        for (const t of await community.listMyTemplates().catch(() => [])) await community.unpublishTemplate(t.id).catch(() => {})
+        await import('../sync/profile').then((m) => m.deleteProfile()).catch(() => {})
+        await deleteCloudData()
+      })
       toast('🗑️', 'Account deleted')
       setPassword('')
       onClose()

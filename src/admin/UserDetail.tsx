@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { adminMessage, loadUserData, type UserData } from './data'
-import { displayName, fmtAgo, fmtDate, fmtDateTime, fmtInt, fmtKg, fmtSet, type AdminUser } from './logic'
+import { dayKey } from '../logic/dates'
+import { displayName, fmtAgo, fmtDate, fmtDateTime, fmtInt, fmtKg, fmtMacros, fmtSet, type AdminUser } from './logic'
 import { EmptyState, ErrorBox, Panel, PlatformTag, Spinner, Stat } from './ui'
 
 type Full = { state: 'idle' } | { state: 'loading' } | { state: 'none' } | { state: 'error'; message: string } | { state: 'ready'; data: UserData }
@@ -81,12 +82,70 @@ export function UserDetail({ user, onBack }: { user: AdminUser; onBack: () => vo
 
 function FullData({ data }: { data: UserData }) {
   const v = data.view
+  const today = dayKey()
   return (
     <div className="ad-stack">
       <p className="ad-muted ad-small">
         Revision {fmtInt(data.rev)}, uploaded {fmtDateTime(data.uploadedAt)} · {fmtInt(Math.round(data.size / 1024))} KB encrypted ·{' '}
         {fmtInt(v.counts.sets)} sets, {fmtInt(v.counts.exercises)} own / edited exercises, {fmtInt(v.counts.water)} water entries, {fmtInt(v.counts.steps)} step days
       </p>
+
+      <h3 className="ad-h3">Body profile</h3>
+      <dl className="ad-facts">
+        <div><dt>Height</dt><dd>{v.bodyProfile.heightCm ? `${v.bodyProfile.heightCm} cm` : '—'}</dd></div>
+        <div><dt>Weight</dt><dd>{v.bodyProfile.weightKg ? fmtKg(v.bodyProfile.weightKg) : '—'}</dd></div>
+        <div><dt>Born</dt><dd>{v.bodyProfile.birthYear ?? '—'}</dd></div>
+        <div><dt>Sex</dt><dd>{v.bodyProfile.sex || '—'}</dd></div>
+        <div><dt>Activity</dt><dd>{v.bodyProfile.activity || '—'}</dd></div>
+        <div><dt>Goal</dt><dd>{v.bodyProfile.goal || '—'}</dd></div>
+        <div><dt>Eats</dt><dd>{v.bodyProfile.dietPref || '—'}</dd></div>
+        <div><dt>Calorie target</dt><dd>{v.bodyProfile.kcalTarget ? `${fmtInt(v.bodyProfile.kcalTarget)} kcal` : 'automatic'}</dd></div>
+      </dl>
+
+      <h3 className="ad-h3">Diets <span className="ad-muted ad-small">{fmtInt(v.diets.length)}</span></h3>
+      {v.diets.length === 0 ? <p className="ad-muted ad-small">No diets.</p> : v.diets.map((d) => (
+        <details className="ad-details" key={d.id}>
+          <summary>
+            <span>{d.emoji} {d.name}</span>
+            {d.active && <span className="ad-tag on">active</span>}
+            <span className="ad-muted ad-small">{d.meals.length} {d.meals.length === 1 ? 'meal' : 'meals'} · {fmtMacros(d)}</span>
+          </summary>
+          <div className="ad-days">
+            {d.meals.map((m, i) => (
+              <div className="ad-day" key={i}>
+                <div className="ad-day-name">{m.name}</div>
+                <ul className="ad-plain">
+                  {m.items.map((it, j) => <li key={j}>{it.name} <span className="ad-muted num">{it.amount ? `${it.amount} · ` : ''}{fmtInt(it.kcal)} kcal</span></li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </details>
+      ))}
+
+      <h3 className="ad-h3">
+        Food log <span className="ad-muted ad-small">{v.foodCount === 0 ? '0' : `latest ${v.foodDays.length} ${v.foodDays.length === 1 ? 'day' : 'days'} · ${fmtInt(v.foodCount)} entries in total`}</span>
+      </h3>
+      {v.foodDays.length === 0 ? <p className="ad-muted ad-small">Nothing logged.</p> : v.foodDays.map((d, i) => (
+        <details className="ad-details" key={d.day} open={i === 0}>
+          <summary>
+            <span>{d.day === today ? 'Today' : fmtDate(d.entries[0].at)}</span>
+            <span className="ad-muted ad-small">{d.entries.length} {d.entries.length === 1 ? 'entry' : 'entries'} · {fmtMacros(d)}</span>
+          </summary>
+          <table className="ad-table compact">
+            <thead><tr><th>Time</th><th>Food</th><th className="r">kcal</th><th className="r">Protein</th><th className="r">Carbs</th><th className="r">Fat</th></tr></thead>
+            <tbody>
+              {d.entries.map((f, j) => (
+                <tr key={j}>
+                  <td className="num">{new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className="ad-wrap">{f.name}</td>
+                  <td className="r num">{fmtInt(f.kcal)}</td><td className="r num">{f.protein} g</td><td className="r num">{f.carbs} g</td><td className="r num">{f.fat} g</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ))}
 
       <h3 className="ad-h3">Plans <span className="ad-muted ad-small">{fmtInt(v.plans.length)}</span></h3>
       {v.plans.length === 0 ? <p className="ad-muted ad-small">No plans.</p> : v.plans.map((p) => (
