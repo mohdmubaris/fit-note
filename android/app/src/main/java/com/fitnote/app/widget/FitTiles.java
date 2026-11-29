@@ -56,7 +56,9 @@ public final class FitTiles {
             JSONObject s = FitStore.summary(this);
             if (FitStore.bool(s, "hideNumbers", false)) return "Fit Note";
             JSONObject water = FitStore.obj(FitStore.obj(s, "rings"), "water");
-            long value = Math.round(Math.max(0, FitStore.num(water, "value", 0))) + FitStore.pendingWaterMl(this);
+            // a summary from an earlier day: today starts again at zero
+            double stored = FitStore.isStale(s) ? 0 : FitStore.num(water, "value", 0);
+            long value = Math.round(Math.max(0, stored)) + FitStore.pendingWaterMl(this);
             long goal = Math.round(Math.max(0, FitStore.num(water, "goal", 0)));
             return goal > 0 ? value + " / " + goal + " ml" : value + " ml";
         }

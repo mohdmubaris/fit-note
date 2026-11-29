@@ -74,6 +74,30 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_weight_info" />
         </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$RingsLargeWidget" android:exported="true" android:label="@string/widget_rings_large_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_rings_large_info" />
+        </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$ActiveWorkoutWidget" android:exported="true" android:label="@string/widget_active_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_active_info" />
+        </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$StepsWidget" android:exported="true" android:label="@string/widget_steps_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_steps_info" />
+        </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$FoodWidget" android:exported="true" android:label="@string/widget_food_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_food_info" />
+        </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$LastWorkoutWidget" android:exported="true" android:label="@string/widget_last_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_last_info" />
+        </receiver>
+        <receiver android:name=".widget.FitWidgetProviders$QuickActionsWidget" android:exported="true" android:label="@string/widget_quick_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
+        </receiver>
 
         <!-- buttons on widgets, tiles and the rest-timer notification (only Fit Note itself can send to it) -->
         <receiver android:name=".widget.FitActionReceiver" android:exported="false" />

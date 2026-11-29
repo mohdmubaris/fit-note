@@ -1,5 +1,6 @@
 package com.fitnote.app.widget;
 
+import android.annotation.TargetApi;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -10,14 +11,17 @@ import android.graphics.Color;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import com.fitnote.app.R;
 import java.util.Locale;
 import org.json.JSONObject;
 
 /**
  * Live timers (docs/NATIVE-CONTRACT.md §1b): one ongoing notification per timer id
- * ("rest", "workout", "interval") with a self-running chronometer. Plain ongoing notifications,
- * no foreground service; a countdown removes itself at the end.
+ * ("rest", "workout", "interval") with a self-running chronometer, shown in full on the lock screen.
+ * Plain ongoing notifications, no foreground service. A countdown removes itself at the end;
+ * a rest that runs out by itself turns into a short "Rest over" note first.
  * The last spec of every timer is kept in SharedPreferences so buttons still work when the app is closed.
  */
 public final class TimerNotifier {
@@ -32,6 +36,23 @@ public final class TimerNotifier {
     private static final String KEY = "timer_";
     private static final int DEFAULT_COLOR = 0xFFFF453A;
     private static final String REST_COLOR = "#64D2FF";
+    /** how long the "Rest over" note stays before it removes itself */
+    private static final long OVER_MS = 45000L;
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile Context appContext;
+    private static final Runnable REST_END_NOW = () -> {
+        Context c = appContext;
+        if (c != null) {
+            try {
+                onRestEnd(c);
+            } catch (Exception ignored) {}
+        }
+    };
+    private static final Runnable REFRESH_LATER = () -> {
+        Context c = appContext;
+        if (c != null) FitWidgetProviders.refreshAll(c);
+    };
 
     public static boolean isValidId(String id) {
         return REST.equals(id) || WORKOUT.equals(id) || INTERVAL.equals(id);
@@ -110,6 +131,9 @@ public final class TimerNotifier {
             s.put("startedAt", startedAt);
             s.put("paused", paused);
             s.put("pausedText", FitStore.str(in, "pausedText", ""));
+            // optional: make the "Rest over" note pop up on one of the app's own reminder channels
+            s.put("alertOnEnd", FitStore.bool(in, "alertOnEnd", false));
+            s.put("alertChannel", FitStore.str(in, "alertChannel", ""));
             if (paused) {
                 // remember when the pause began, so a native "Resume" can shift the clock correctly
                 JSONObject old = spec(c, id);
@@ -123,6 +147,7 @@ public final class TimerNotifier {
 
         if (REST.equals(id)) {
             // the Rest widget follows the "rest" timer
+            FitStore.setRestOver(c, false);
             if (!up && !paused) {
                 FitStore.setRest(c, endsAt, total, title);
                 scheduleRestEnd(c, endsAt);
@@ -135,7 +160,26 @@ public final class TimerNotifier {
         return show(c, s);
     }
 
+    /**
+     * The app says the timer is finished. A rest that reached zero by itself becomes "Rest over";
+     * anything else (skipped, cancelled, workout ended) is removed at once.
+     */
     public static void stop(Context c, String id) {
+        if (!isValidId(id)) return;
+        if (REST.equals(id)) {
+            JSONObject s = spec(c, id);
+            // the note already says "Rest over": let it finish by itself
+            if (s == null && FitStore.restOverRecently(c)) return;
+            if (ranOut(s)) {
+                finishRest(c, s);
+                return;
+            }
+        }
+        cancelNow(c, id);
+    }
+
+    /** removes the timer immediately */
+    static void cancelNow(Context c, String id) {
         if (!isValidId(id)) return;
         forget(c, id);
         try {
@@ -143,10 +187,55 @@ public final class TimerNotifier {
             if (nm != null) nm.cancel(notificationId(id));
         } catch (Exception ignored) {}
         if (REST.equals(id)) {
+            FitStore.setRestOver(c, false);
             FitStore.clearRest(c);
             cancelRestEnd(c);
             FitWidgetProviders.refreshAll(c);
         }
+    }
+
+    /** a running countdown whose end time has arrived */
+    private static boolean ranOut(JSONObject s) {
+        if (s == null) return false;
+        if ("up".equals(FitStore.str(s, "mode", "down")) || FitStore.bool(s, "paused", false)) return false;
+        long endsAt = (long) FitStore.num(s, "endsAt", 0);
+        return endsAt > 0 && System.currentTimeMillis() >= endsAt - 1500L;
+    }
+
+    /** the rest reached zero: tidy up, and say so when Fit Note is not the app on screen */
+    private static void finishRest(Context c, JSONObject s) {
+        forget(c, REST);
+        FitStore.clearRest(c);
+        cancelRestEnd(c);
+        boolean shown = false;
+        // only while it is news: a late fallback alarm must not announce a rest that ended a while ago
+        boolean fresh = System.currentTimeMillis() - (long) FitStore.num(s, "endsAt", 0) < 10000L;
+        if (fresh && !FitWidgetsPlugin.isOnScreen()) shown = showOver(c, s);
+        if (shown) {
+            FitStore.setRestOver(c, true);
+            appContext = c.getApplicationContext();
+            MAIN.removeCallbacks(REFRESH_LATER);
+            MAIN.postDelayed(REFRESH_LATER, 61000L);
+        } else {
+            FitStore.setRestOver(c, false);
+            try {
+                NotificationManager nm = c.getSystemService(NotificationManager.class);
+                if (nm != null) nm.cancel(notificationId(REST));
+            } catch (Exception ignored) {}
+        }
+        FitWidgetProviders.refreshAll(c);
+    }
+
+    /** Fit Note came to the front: a "Rest over" note has done its job */
+    static void clearRestOver(Context c) {
+        try {
+            if (!FitStore.restOverRecently(c)) return;
+            if (spec(c, REST) != null) return; // a new rest is already running
+            FitStore.setRestOver(c, false);
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            if (nm != null) nm.cancel(notificationId(REST));
+            FitWidgetProviders.refreshAll(c);
+        } catch (Exception ignored) {}
     }
 
     // ───────── buttons handled natively, so they work while the app is closed ─────────
@@ -154,13 +243,13 @@ public final class TimerNotifier {
     static void adjustRest(Context c, String action) {
         long ends = FitStore.restEndsAt(c);
         if (ends <= 0 || "rest:skip".equals(action)) {
-            stop(c, REST);
+            cancelNow(c, REST);
             return;
         }
         long delta = "rest:+15".equals(action) ? 15000L : -15000L;
         ends += delta;
         if (ends <= System.currentTimeMillis() + 500) {
-            stop(c, REST);
+            cancelNow(c, REST);
             return;
         }
         int total = Math.max(0, FitStore.restTotal(c) + (int) (delta / 1000));
@@ -211,15 +300,31 @@ public final class TimerNotifier {
     // ───────── the rest timer reached zero: tidy the Rest widget ─────────
     static void onRestEnd(Context c) {
         if (FitStore.restEndsAt(c) > 0) return; // it was extended meanwhile
-        stop(c, REST);
+        JSONObject s = spec(c, REST);
+        if (s == null) {
+            // already tidied (this is the second of the two wake-ups), or the rest came from the summary only
+            FitWidgetProviders.refreshAll(c);
+            return;
+        }
+        if (ranOut(s)) finishRest(c, s);
+        else cancelNow(c, REST);
     }
 
     private static PendingIntent restEndIntent(Context c) {
         return FitActionReceiver.broadcast(c, FitActionReceiver.REST_END, 210);
     }
 
-    /** an ordinary (inexact) alarm: no special permission, it only refreshes the widget after the end */
+    /**
+     * Two wake-ups for the end of a rest: a timer inside the running app (on time, so the widget never
+     * counts below zero while Fit Note is alive) and an ordinary inexact alarm (no special permission)
+     * as the fallback for when the app's process is gone.
+     */
     private static void scheduleRestEnd(Context c, long endsAt) {
+        try {
+            appContext = c.getApplicationContext();
+            MAIN.removeCallbacks(REST_END_NOW);
+            MAIN.postDelayed(REST_END_NOW, Math.max(0L, endsAt - System.currentTimeMillis()) + 250L);
+        } catch (Exception ignored) {}
         try {
             AlarmManager am = c.getSystemService(AlarmManager.class);
             if (am != null) am.set(AlarmManager.RTC, endsAt + 400, restEndIntent(c));
@@ -227,6 +332,9 @@ public final class TimerNotifier {
     }
 
     private static void cancelRestEnd(Context c) {
+        try {
+            MAIN.removeCallbacks(REST_END_NOW);
+        } catch (Exception ignored) {}
         try {
             AlarmManager am = c.getSystemService(AlarmManager.class);
             if (am != null) am.cancel(restEndIntent(c));
@@ -246,22 +354,81 @@ public final class TimerNotifier {
         return new Notification.Action.Builder((Icon) null, label, FitActionReceiver.broadcast(c, action, requestCode)).build();
     }
 
+    private static void ensureChannel(NotificationManager nm) {
+        if (nm.getNotificationChannel(CHANNEL) != null) return;
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Live timers", NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription("Quiet, self-updating timers for rest, workouts and intervals");
+        ch.setShowBadge(false);
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(ch);
+        try {
+            nm.deleteNotificationChannel(OLD_CHANNEL);
+        } catch (Exception ignored) {}
+    }
+
+    /** Android 16+: the segmented progress bar that "Live Updates" show on the lock screen and in the chip */
+    @TargetApi(36)
+    private static final class Api36 {
+        private Api36() {}
+
+        static void progress(Notification.Builder b, int total, int done, int color) {
+            int max = Math.max(1, total);
+            Notification.ProgressStyle style = new Notification.ProgressStyle();
+            style.addProgressSegment(new Notification.ProgressStyle.Segment(max).setColor(color));
+            style.setProgress(Math.max(0, Math.min(max, done)));
+            style.setStyledByProgress(true);
+            b.setStyle(style);
+        }
+    }
+
+    /**
+     * The rest ran out: the countdown becomes a short "Rest over" note that removes itself.
+     * Quiet by default (the app schedules its own end-of-rest reminder); it pops up only when the
+     * app asked for that (alertOnEnd) and named one of its existing channels (alertChannel).
+     */
+    private static boolean showOver(Context c, JSONObject s) {
+        try {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            if (nm == null || !nm.areNotificationsEnabled()) return false;
+            ensureChannel(nm);
+            String channel = CHANNEL;
+            boolean alert = false;
+            String wanted = FitStore.str(s, "alertChannel", "");
+            if (FitStore.bool(s, "alertOnEnd", false) && !wanted.isEmpty() && nm.getNotificationChannel(wanted) != null) {
+                channel = wanted;
+                alert = true;
+            }
+            String subtitle = FitStore.str(s, "subtitle", "");
+            Notification.Builder b = new Notification.Builder(c, channel)
+                .setSmallIcon(R.drawable.ic_stat_fit)
+                .setColor(colorOf(s))
+                .setContentTitle("Rest over — go")
+                .setContentText(subtitle.isEmpty() ? "Time for your next set" : subtitle)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(!alert)
+                .setShowWhen(false)
+                .setUsesChronometer(false)
+                .setTimeoutAfter(OVER_MS)
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(FitActionReceiver.open(c, "open:workout", code(REST, 1)));
+            // a fresh post, so it is allowed to alert when the app asked for that
+            if (alert) nm.cancel(notificationId(REST));
+            nm.notify(notificationId(REST), b.build());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean show(Context c, JSONObject s) {
         try {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
             if (nm == null) return false;
-            if (nm.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "Live timers", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("Quiet, self-updating timers for rest, workouts and intervals");
-                ch.setShowBadge(false);
-                ch.setSound(null, null);
-                ch.enableVibration(false);
-                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-                nm.createNotificationChannel(ch);
-                try {
-                    nm.deleteNotificationChannel(OLD_CHANNEL);
-                } catch (Exception ignored) {}
-            }
+            ensureChannel(nm);
 
             String id = FitStore.str(s, "id", REST);
             boolean up = "up".equals(FitStore.str(s, "mode", "down"));
@@ -300,12 +467,20 @@ public final class TimerNotifier {
             } else {
                 long left = Math.max(1000L, endsAt - now);
                 b.setWhen(endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
-                    .setTimeoutAfter(left)
+                    // safety net: never keep counting below zero if nothing wakes us at the end
+                    .setTimeoutAfter(left + (REST.equals(id) ? 1500L : 0L))
                     .setCategory(Notification.CATEGORY_PROGRESS);
                 if (total > 0) {
                     // a snapshot: it moves on every update (new phase, +15 s …), the chronometer runs by itself
                     int done = (int) Math.max(0L, Math.min((long) total, total - (left + 999L) / 1000L));
-                    b.setProgress(total, done, false);
+                    boolean styled = false;
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        try {
+                            Api36.progress(b, total, done, colorOf(s));
+                            styled = true;
+                        } catch (Throwable ignored) {}
+                    }
+                    if (!styled) b.setProgress(total, done, false);
                 }
             }
 

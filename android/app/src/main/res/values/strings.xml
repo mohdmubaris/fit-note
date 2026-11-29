@@ -14,6 +14,12 @@
     <string name="widget_streak_label">Streak</string>
     <string name="widget_streak_medium_label">Streak and week</string>
     <string name="widget_weight_label">Body weight trend</string>
+    <string name="widget_rings_large_label">Today overview</string>
+    <string name="widget_active_label">Workout in progress</string>
+    <string name="widget_steps_label">Steps</string>
+    <string name="widget_food_label">Calories and food</string>
+    <string name="widget_last_label">Last workout and records</string>
+    <string name="widget_quick_label">Quick actions</string>
 
     <!-- home-screen widgets: descriptions in the picker -->
     <string name="widget_rings_desc">Move, workout, steps and water at a glance</string>
@@ -24,7 +30,15 @@
     <string name="widget_streak_desc">Your streak and this week\'s workouts</string>
     <string name="widget_streak_medium_desc">Your streak with Monday to Sunday dots</string>
     <string name="widget_weight_desc">Latest body weight and its trend</string>
+    <string name="widget_rings_large_desc">Rings, your week, the next workout and food in one place</string>
+    <string name="widget_active_desc">The workout you are doing: exercise, sets, a running clock and Set done</string>
+    <string name="widget_steps_desc">Steps today against your goal, with distance</string>
+    <string name="widget_food_desc">Calories and protein today, and your next meal</string>
+    <string name="widget_last_desc">Your last workout and the records of this week</string>
+    <string name="widget_quick_desc">Start a workout, add water, log weight or open your diet</string>
     <string name="widget_start_button">Start workout</string>
+    <string name="widget_empty_title">Open Fit Note</string>
+    <string name="widget_empty_sub">Your numbers appear here after you open the app once</string>
 
     <!-- Quick Settings tiles -->
     <string name="tile_start_label">Start workout</string>

@@ -14,6 +14,23 @@ export interface Summary {
   rest: { endsAt: number; total: number } | null
   glassMl: number
   hideNumbers: boolean
+  // ---- v2 (contract §2b): all optional
+  food?: { kcal: number; goal: number; protein: number; proteinGoal: number }
+  meal?: { name: string; text: string; kcal: number } | null
+  active?: { name: string; exercise: string; setsDone: number; setsTotal: number; startedAt: number | null; paused: boolean } | null
+  last?: { name: string; date: string; minutes: number; volume: number; unit: 'kg' | 'lb' } | null
+  prsWeek?: number
+  bmi?: number | null
+  distance?: { value: number; unit: 'km' | 'mi' }
+}
+
+/** The v2 extras, already in display units. */
+export type SummaryExtra = Pick<Summary, 'food' | 'meal' | 'active' | 'last' | 'prsWeek' | 'bmi' | 'distance'>
+
+/** Distance walked for a step count: stride is about 41.5 % of height (0.75 m when height is unknown). */
+export function stepsDistance(steps: number, heightCm: number | null, unit: 'km' | 'mi'): { value: number; unit: 'km' | 'mi' } {
+  const m = Math.max(0, steps) * (heightCm ? (heightCm / 100) * 0.415 : 0.75)
+  return { value: Math.round((unit === 'mi' ? m / 1609.344 : m / 1000) * 10) / 10, unit }
 }
 
 export interface SummaryInput {
@@ -33,6 +50,7 @@ export interface SummaryInput {
   rest: Summary['rest']
   glassMl: number
   hideNumbers: boolean
+  extra?: SummaryExtra
 }
 
 const LB = 2.2046226218
@@ -58,8 +76,12 @@ export function buildSummary(i: SummaryInput): Summary {
     rest: i.rest && i.rest.endsAt > i.now ? i.rest : null,
     glassMl: i.glassMl,
     hideNumbers: i.hideNumbers,
+    ...i.extra,
   }
 }
+
+const OPEN = ['workout', 'water', 'progress', 'diet', 'body', 'today', 'steps'] as const
+export type OpenScreen = (typeof OPEN)[number]
 
 export type Action =
   | { type: 'start' }
@@ -69,7 +91,7 @@ export type Action =
   | { type: 'restSkip' }
   | { type: 'setDone' }
   | { type: 'clockToggle' }
-  | { type: 'open'; screen: 'workout' | 'water' | 'progress' }
+  | { type: 'open'; screen: OpenScreen }
 
 /**
  * Parses an action string from a widget, tile, shortcut or deep link (contract §3).
@@ -87,6 +109,6 @@ export function parseAction(raw: string): Action | null {
   if (head === 'water') return Number.isInteger(n) && n >= 10 && n <= 5000 ? { type: 'water', ml: n } : null
   if (head === 'weight') return n >= 20 && n <= 400 ? { type: 'weight', kg: n } : null
   if (head === 'rest') return Number.isInteger(n) && Math.abs(n) >= 5 && Math.abs(n) <= 300 ? { type: 'rest', delta: n } : null
-  if (head === 'open' && (arg === 'workout' || arg === 'water' || arg === 'progress')) return { type: 'open', screen: arg }
+  if (head === 'open' && (OPEN as readonly string[]).includes(arg)) return { type: 'open', screen: arg as OpenScreen }
   return null
 }

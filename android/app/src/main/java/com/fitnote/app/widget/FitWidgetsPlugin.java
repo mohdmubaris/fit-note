@@ -51,6 +51,9 @@ public class FitWidgetsPlugin extends Plugin {
     protected void handleOnResume() {
         super.handleOnResume();
         resumed = true;
+        try {
+            TimerNotifier.clearRestOver(getContext());
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -64,6 +67,12 @@ public class FitWidgetsPlugin extends Plugin {
         resumed = false;
         if (live.get() == this) live = new WeakReference<>(null);
         super.handleOnDestroy();
+    }
+
+    /** true while Fit Note is the app on screen */
+    static boolean isOnScreen() {
+        FitWidgetsPlugin p = live.get();
+        return p != null && p.resumed;
     }
 
     /** reads (once) the action an intent carries: our own extra, or a fitnote://action/<name> link */
@@ -118,6 +127,8 @@ public class FitWidgetsPlugin extends Plugin {
         boolean ok = false;
         if (json != null) {
             ok = FitStore.saveSummary(getContext(), json);
+            // the app's numbers now include whatever it took from the action queue
+            if (ok) FitStore.clearWaterGrace(getContext());
             FitWidgetProviders.refreshAll(getContext());
         }
         JSObject r = new JSObject();
@@ -161,8 +172,7 @@ public class FitWidgetsPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("actions", out);
         call.resolve(r);
-        // pending water was shown on the widgets; the app owns it from here
-        if (queued.length() > 0) FitWidgetProviders.refreshAll(getContext());
+        // water taken here stays on the widgets (FitStore keeps it for a moment) until the next setSummary
     }
 
     /** contract §1: the rest timer is the live timer with id "rest", counting down */
@@ -177,6 +187,10 @@ public class FitWidgetsPlugin extends Plugin {
             spec.put("color", "#64D2FF");
             spec.put("endsAt", call.getData().optDouble("endsAt", 0));
             spec.put("total", call.getData().optDouble("total", 0));
+            // optional extras (see TimerNotifier): text under the title, and a pop-up when the rest runs out
+            spec.put("subtitle", call.getString("subtitle", ""));
+            spec.put("alertOnEnd", call.getBoolean("alertOnEnd", false));
+            spec.put("alertChannel", call.getString("alertChannel", ""));
             ok = TimerNotifier.start(getContext(), spec);
         } catch (Exception ignored) {}
         JSObject r = new JSObject();

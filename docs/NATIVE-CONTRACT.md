@@ -65,6 +65,27 @@ Decode **tolerantly**: every field is optional; one bad field must never blank a
 
 `next` and `rest` may be `null`. `week.days` is Monday…Sunday.
 
+### 2b. Summary v2 — extra fields (all optional, any may be missing or `null`)
+
+```json
+{
+  "food": { "kcal": 1450, "goal": 2200, "protein": 96, "proteinGoal": 140 },
+  "meal": { "name": "Lunch", "text": "Rice, chicken, salad", "kcal": 620 },
+  "active": { "name": "Push day", "exercise": "Bench Press", "setsDone": 5, "setsTotal": 18, "startedAt": 1795860000000, "paused": false },
+  "last": { "name": "Pull day", "date": "2026-11-27", "minutes": 52, "volume": 8400, "unit": "kg" },
+  "prsWeek": 2,
+  "bmi": 24.1,
+  "distance": { "value": 4.2, "unit": "km" }
+}
+```
+
+- `food`: calories (and protein, grams) eaten today against the target. `meal`: the next meal of the active diet not yet ticked today.
+- `active`: the workout in progress (`null` when none). `startedAt` is the workout clock's start (ms, shifted for pauses) or `null` if the clock was never started; `paused` true while the clock is paused.
+- `last`: the most recent finished workout. `prsWeek`: personal records this week. `distance`: walked/run today.
+- Widgets must show a friendly empty state ("Open Fit Note") when the summary is missing, and never a blank or a crash when a field is absent.
+
+More actions: `open:diet`, `open:body`, `open:today`, `open:steps`.
+
 ## 3. Actions (native → web)
 
 Strings, queued natively if the app is not running and delivered through `takeActions` on launch / resume,
@@ -109,9 +130,9 @@ Event: `steps` with `{ steps: number, distanceM?: number, cadence?: number }` �
 
 ## 5. Surfaces
 
-- **iPhone widgets (WidgetKit):** Rings (S/M), Next workout + Start (M), Rest timer (S), Water + quick add (S), Streak (S/M), Weight trend (M); Lock Screen accessory versions of rings, rest, water, streak. iOS 17 interactive buttons: `+ water`, `set:done`. iOS 18 controls: Start workout, Log water.
+- **iPhone widgets (WidgetKit):** Today rings (S/M/L), Next workout (S/M), Workout in progress (S/M), Rest timer (S), Water + quick add (S), Steps (S), Streak (S/M), Weight trend (S/M), Calories (S/M), Last workout (S/M), Quick actions (M); Lock Screen accessory versions (circular, rectangular, inline) of rings, next workout, workout in progress, rest, water, steps, streak, calories. iOS 17 interactive buttons: `+ water`, `set:done`. iOS 18 controls: Start workout, Log water.
 - **Siri / App Shortcuts (App Intents):** Start workout, Log weight, Log water.
-- **Android:** the same AppWidgets, Quick Settings tiles (Start workout, + Water), ongoing rest notification.
+- **Android:** AppWidgets — Today rings (2x2, 4x2, 4x4), Next workout, Workout in progress, Rest timer, Water, Steps, Streak (two sizes), Weight trend, Calories/food, Last workout, Quick actions; Quick Settings tiles (Start workout, + Water); ongoing timer notifications.
 - **Windows (Electron):** tray menu, floating bubble (rest timer + quick log), global shortcut `Ctrl+Alt+F`.
 
 ## 6. Rules for everyone working in this repo

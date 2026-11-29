@@ -13,7 +13,7 @@ import { PLATES, platesPerSide, warmupSets } from '../../logic/plates'
 import { epley1RM } from '../../logic/pr'
 import { clockUsed, volumeKg, workoutElapsedMs } from '../../logic/workoutMath'
 import { cleanGroups, groupOf, supersetNext, toggleLink } from '../../logic/superset'
-import { exportWorkoutToHealth, watchSteps, type StepReading } from '../../platform/bridge'
+import { exportWorkoutToHealth, takeSetDone, watchSteps, type StepReading } from '../../platform/bridge'
 import { renderShareCard, shareImage } from '../../platform/share'
 import {
   fmtDistance, fmtDuration, fromDisplayDistance, fromDisplayWeight, lbToKg, toDisplayDistance, toDisplayWeight, trimNum,
@@ -237,9 +237,11 @@ function Live({ w, s, onFinished }: { w: WorkoutRow; s: Settings; onFinished: (v
 
   // "Set done" from a widget, the lock screen or a notification.
   useEffect(() => {
-    const on = () => logRef.current()
+    const on = () => { if (takeSetDone()) logRef.current() }
     window.addEventListener('fit:set-done', on)
-    return () => window.removeEventListener('fit:set-done', on)
+    // the tap may have opened the app: give the workout a moment to load, then apply it
+    const late = setTimeout(on, 700)
+    return () => { clearTimeout(late); window.removeEventListener('fit:set-done', on) }
   }, [])
 
   const byEx = useMemo(() => {

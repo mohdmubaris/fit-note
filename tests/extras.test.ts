@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { INTERVAL_PRESETS, intervalState, percentTable, totalSeconds } from '../src/logic/interval'
-import { buildSummary, parseAction, type SummaryInput } from '../src/logic/summary'
+import { buildSummary, parseAction, stepsDistance, type SummaryInput } from '../src/logic/summary'
 import { cleanGroups, groupOf, supersetNext, toggleLink } from '../src/logic/superset'
 import { clockUsed, workoutDurationMs, workoutElapsedMs } from '../src/logic/workoutMath'
 
@@ -93,6 +93,32 @@ describe('widget summary', () => {
     const empty = buildSummary({ ...base, weightsKg: [], next: null, rest: null })
     expect(empty.weight).toBeNull()
     expect(empty.next).toBeNull()
+  })
+})
+
+describe('widget summary v2', () => {
+  it('passes the extra fields through and stays valid JSON', () => {
+    const base: SummaryInput = {
+      now: 1000, date: '2026-11-28', kcal: 0, minutes: 0, steps: 0, waterMl: 0, goals: { move: 400, workout: 45, steps: 8000, water: 2000 }, streak: 0,
+      weekDays: [], weeklyTarget: 4, next: null, weightsKg: [], weightUnit: 'kg', rest: null, glassMl: 250, hideNumbers: false,
+      extra: { food: { kcal: 1450, goal: 2200, protein: 96, proteinGoal: 140 }, meal: null, active: { name: 'Push day', exercise: 'Bench Press', setsDone: 5, setsTotal: 18, startedAt: null, paused: false }, last: null, prsWeek: 2, bmi: 24.1, distance: { value: 4.2, unit: 'km' } },
+    }
+    const s = buildSummary(base)
+    expect(s.food).toEqual({ kcal: 1450, goal: 2200, protein: 96, proteinGoal: 140 })
+    expect(s.active?.exercise).toBe('Bench Press')
+    expect(s.v).toBe(1)
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s)
+    expect(buildSummary({ ...base, extra: undefined }).food).toBeUndefined()
+  })
+  it('estimates distance from steps', () => {
+    expect(stepsDistance(10000, 175, 'km')).toEqual({ value: 7.3, unit: 'km' })
+    expect(stepsDistance(10000, null, 'km')).toEqual({ value: 7.5, unit: 'km' })
+    expect(stepsDistance(10000, 175, 'mi')).toEqual({ value: 4.5, unit: 'mi' })
+    expect(stepsDistance(-5, 175, 'km').value).toBe(0)
+  })
+  it('opens the new screens and nothing unknown', () => {
+    for (const x of ['diet', 'body', 'today', 'steps']) expect(parseAction('open:' + x)).toEqual({ type: 'open', screen: x })
+    expect(parseAction('open:admin')).toBeNull()
   })
 })
 

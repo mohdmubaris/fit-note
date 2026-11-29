@@ -42,6 +42,8 @@ export interface Settings {
   dietPref: DietPref
   /** The user's own daily calorie number; null = use the calculated one. */
   kcalTarget: number | null
+  /** How exercise demos are shown: real photos or the drawn animation. */
+  demoStyle: 'photo' | 'anim'
 }
 
 export const DEFAULTS: Settings = {
@@ -73,6 +75,7 @@ export const DEFAULTS: Settings = {
   activity: 'light',
   dietPref: 'any',
   kcalTarget: null,
+  demoStyle: 'photo',
 }
 
 /** These stay on this device and are never synced. */

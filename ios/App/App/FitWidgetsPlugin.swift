@@ -69,8 +69,16 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         FitShared.saveSummary(json)
-        WidgetCenter.shared.reloadAllTimelines()
+        FitWidgetsPlugin.reloadAll()
         call.resolve(["ok": true])
+    }
+
+    /// Widgets and (iOS 18) Control Center buttons read the summary again.
+    static func reloadAll() {
+        WidgetCenter.shared.reloadAllTimelines()
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadAllControls()
+        }
     }
 
     /// Do the app and the widgets really share storage? (sideloading can break the App Group)
@@ -101,10 +109,7 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func reload(_ call: CAPPluginCall) {
-        WidgetCenter.shared.reloadAllTimelines()
-        if #available(iOS 18.0, *) {
-            ControlCenter.shared.reloadAllControls()
-        }
+        FitWidgetsPlugin.reloadAll()
         call.resolve(["ok": true])
     }
 
@@ -166,6 +171,9 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
         return Date(timeIntervalSince1970: ms / 1000)
     }
 
+    /// Optional extras that are not in the contract yet; everything works without them:
+    /// - `doneText`: the word shown when the countdown has ended (default "Go" for rest, "Done" otherwise)
+    /// - `alert`: false = do not expand the Dynamic Island / play the alert when the countdown ends (default true)
     private func startLive(_ call: CAPPluginCall, id: String, mode: String, title: String, subtitle: String, emoji: String,
                            color: String, endsAtMs: Double?, totalRaw: Double?, startedAtMs: Double?, paused: Bool, pausedText: String) {
         let now = Date()
@@ -190,22 +198,31 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
         if total <= 0, mode == "down", let end = endsAt, end > now {
             total = max(1, Int(end.timeIntervalSince(now).rounded()))
         }
+        let doneText = String((call.getString("doneText") ?? "").prefix(12))
+        let alert = call.getBool("alert") ?? true
         if #available(iOS 16.2, *) {
             let state = FitTimerAttributes.ContentState(
                 id: id, mode: mode, title: title, subtitle: subtitle, emoji: emoji, colorHex: color,
-                endsAt: endsAt, startedAt: startedAt, total: total, paused: paused, pausedText: pausedText)
+                endsAt: endsAt, startedAt: startedAt, total: total, paused: paused, pausedText: pausedText,
+                done: false, doneText: doneText)
             DispatchQueue.main.async {
-                call.resolve(["ok": FitTimerLive.start(state)])
+                call.resolve(["ok": FitTimerLive.start(state, alert: alert)])
             }
         } else {
             call.resolve(["ok": false])
         }
     }
 
+    /// Optional extra that is not in the contract yet: `finished` true = the countdown ran out by itself
+    /// (the "Go" / "Done" state stays on the Lock Screen for a few seconds), false = it was cancelled
+    /// (it goes away at once). Without it, native decides from the end time.
     private func stopLive(_ call: CAPPluginCall, id: String) {
         if #available(iOS 16.2, *) {
-            FitTimerLive.stop(id)
-            call.resolve(["ok": true])
+            let finished = call.getBool("finished")
+            DispatchQueue.main.async {
+                FitTimerLive.stop(id, finished: finished)
+                call.resolve(["ok": true])
+            }
         } else {
             call.resolve(["ok": false])
         }
@@ -213,25 +230,66 @@ public class FitWidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 /// Starts, updates and ends the timer Live Activities (one per id). Fails soft: returns false when
-/// Live Activities are turned off or the system refuses.
+/// Live Activities are turned off or the system refuses. Call from the main thread.
 @available(iOS 16.2, *)
 enum FitTimerLive {
-    static func start(_ state: FitTimerAttributes.ContentState) -> Bool {
+    /// every change runs after the one before it, so a quick stop + start can never arrive out of order
+    private static var chain: Task<Void, Never>?
+    /// activities that are already being ended: never updated or counted as running again
+    private static var ending = Set<String>()
+    /// one number per timer id; a newer start or stop makes older end-of-countdown checks do nothing
+    private static var tokens: [String: Int] = [:]
+
+    private static func run(_ work: @escaping @Sendable () async -> Void) {
+        let previous = chain
+        chain = Task {
+            if let previous = previous {
+                await previous.value
+            }
+            await work()
+        }
+    }
+
+    private static func mine(_ id: String) -> [Activity<FitTimerAttributes>] {
+        Activity<FitTimerAttributes>.activities.filter { $0.attributes.id == id && !ending.contains($0.id) }
+    }
+
+    static func start(_ state: FitTimerAttributes.ContentState, alert: Bool = true) -> Bool {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
-        // a countdown turns "stale" when it reaches zero, which lets the view show that it is over
+        let token = (tokens[state.id] ?? 0) + 1
+        tokens[state.id] = token
+        if state.isCountdown, let end = state.endsAt {
+            watch(state.id, token: token, end: end, alert: alert)
+        }
+        // a countdown turns "stale" when it reaches zero: the views then show that it is over,
+        // even when the app is suspended and cannot update the activity itself
         let staleDate: Date? = state.isCountdown ? state.endsAt : nil
         let content = ActivityContent(state: state, staleDate: staleDate)
-        let mine = Activity<FitTimerAttributes>.activities.filter { $0.attributes.id == state.id }
-        let live = mine.filter { $0.activityState == .active || $0.activityState == .stale }
+        let all = mine(state.id)
+        let live = all.filter { $0.activityState == .active || $0.activityState == .stale }
         if let first = live.first {
             // update in place: the Dynamic Island keeps its shape and animates to the new state
-            Task {
-                await first.update(content)
-                for other in mine where other.id != first.id {
+            let others = all.filter { $0.id != first.id }
+            for other in others { ending.insert(other.id) }
+            run {
+                // the same state again (the web app re-sends it often) is not worth an update
+                if first.content.state != state || first.activityState == .stale {
+                    await first.update(content)
+                }
+                for other in others {
                     await other.end(nil, dismissalPolicy: .immediate)
                 }
             }
             return true
+        }
+        // leftovers (for example a "Done" banner that is still lingering) make room for the new one
+        if !all.isEmpty {
+            for old in all { ending.insert(old.id) }
+            run {
+                for old in all {
+                    await old.end(nil, dismissalPolicy: .immediate)
+                }
+            }
         }
         do {
             _ = try Activity<FitTimerAttributes>.request(attributes: FitTimerAttributes(id: state.id), content: content, pushType: nil)
@@ -241,11 +299,69 @@ enum FitTimerLive {
         }
     }
 
-    static func stop(_ id: String) {
-        let mine = Activity<FitTimerAttributes>.activities.filter { $0.attributes.id == id }
-        Task {
-            for activity in mine {
-                await activity.end(nil, dismissalPolicy: .immediate)
+    static func stop(_ id: String, finished: Bool? = nil) {
+        tokens[id] = (tokens[id] ?? 0) + 1
+        let all = mine(id)
+        if all.isEmpty { return }
+        for activity in all { ending.insert(activity.id) }
+        let now = Date()
+        run {
+            for activity in all {
+                var state = activity.content.state
+                var natural = false
+                if state.mode != "up" && !state.paused {
+                    if let f = finished {
+                        natural = f
+                    } else if state.done {
+                        natural = true
+                    } else if let end = state.endsAt, end <= now.addingTimeInterval(1.5) {
+                        natural = true
+                    }
+                }
+                if natural {
+                    // the countdown ran out: leave "Go" / "Done" on the Lock Screen for a moment
+                    state.done = true
+                    let last = ActivityContent(state: state, staleDate: nil)
+                    await activity.end(last, dismissalPolicy: .after(Date().addingTimeInterval(4)))
+                } else {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+        }
+    }
+
+    /// Looks again at the moment the countdown should be over. This only runs while the app itself is
+    /// still running (in front, or for the short time iOS leaves it running in the background); when the
+    /// app is suspended, the activity's stale date shows the same "over" state, without the alert.
+    private static func watch(_ id: String, token: Int, end: Date, alert: Bool) {
+        let delay = max(0.2, end.timeIntervalSinceNow + 0.4)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            FitTimerLive.finish(id, token: token, alert: alert)
+        }
+    }
+
+    private static func finish(_ id: String, token: Int, alert: Bool) {
+        guard tokens[id] == token else { return }
+        let now = Date()
+        let inFront = UIApplication.shared.applicationState == .active
+        for activity in mine(id) where activity.activityState == .active || activity.activityState == .stale {
+            var state = activity.content.state
+            guard state.mode != "up", !state.paused, !state.done, let end = state.endsAt else { continue }
+            if end > now.addingTimeInterval(0.5) {
+                // the end moved (+15 s from the Dynamic Island): look again then
+                watch(id, token: token, end: end, alert: alert)
+                continue
+            }
+            state.done = true
+            let content = ActivityContent(state: state, staleDate: nil)
+            // The alert makes the Dynamic Island expand like a notification and lights the Lock Screen.
+            // Not while the app is in front, and not when the end is noticed late (after a suspension).
+            let wanted = alert && !inFront && now.timeIntervalSince(end) < 5
+            let title = state.name
+            let body = state.doneStatus
+            let config: AlertConfiguration? = wanted ? AlertConfiguration(title: "\(title)", body: "\(body)", sound: .default) : nil
+            run {
+                await activity.update(content, alertConfiguration: config)
             }
         }
     }

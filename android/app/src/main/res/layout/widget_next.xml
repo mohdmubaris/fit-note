@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Next workout + Start button (medium). Also used as the picker preview. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/w_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
@@ -50,6 +50,7 @@
         android:layout_height="38dp"
         android:background="@drawable/widget_btn_accent"
         android:gravity="center"
+        android:maxLines="1"
         android:text="@string/widget_start_button"
         android:textColor="#FFFFFFFF"
         android:textSize="15sp"

@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { liveQuery } from 'dexie'
 import { db } from '../db/db'
+import type { SetRow, Workout } from '../db/types'
 import { addWater, logWeight, setSteps } from '../db/actions'
 import { activeWorkout, live, startPlanDay, toggleClock } from '../db/workouts'
 import { workoutElapsedMs } from '../logic/workoutMath'
@@ -8,7 +9,9 @@ import { fmtDuration } from '../logic/units'
 import { DAY, dayKey, startOfDay, startOfWeek, weekKeys } from '../logic/dates'
 import { estimateMinutes, nextDayIndex } from '../logic/nextDay'
 import { currentStreak } from '../logic/streak'
-import { buildSummary, parseAction, type Summary } from '../logic/summary'
+import { createElement } from 'react'
+import { buildSummary, parseAction, stepsDistance, type OpenScreen, type Summary, type SummaryExtra } from '../logic/summary'
+import { loadTargets } from '../state/targets'
 import { lbToKg } from '../logic/units'
 import { nav } from '../state/nav'
 import { onRestChange, rest } from '../state/rest'
@@ -97,12 +100,14 @@ export async function currentSummary(): Promise<Summary> {
   const plan = live(await db.plans.where('active').equals(1).toArray())[0]
   const day = plan?.days[nextDayIndex(plan, workouts)]
   const r = rest.get()
+  const steps = (await db.steps.where('day').equals(dayKey(now)).first())?.steps ?? 0
   return buildSummary({
+    extra: await summaryExtra(now, sod, workouts, steps).catch(() => undefined),
     now,
     date: dayKey(now),
     kcal: today.reduce((a, w) => a + (w.kcal ?? 0), 0),
     minutes: today.reduce((a, w) => a + ((w.endedAt ?? w.startedAt) - w.startedAt), 0) / 60000,
-    steps: (await db.steps.where('day').equals(dayKey(now)).first())?.steps ?? 0,
+    steps,
     waterMl: live(await db.water.where('at').aboveOrEqual(sod).toArray()).reduce((a, w) => a + w.ml, 0),
     goals: { move: s.moveGoalKcal, workout: s.workoutGoalMin, steps: s.stepsGoal, water: s.waterGoalMl },
     streak: currentStreak(trained, dayKey(now)),
@@ -117,14 +122,68 @@ export async function currentSummary(): Promise<Summary> {
   })
 }
 
+/** The extra widget numbers (contract §2b): food, next meal, workout in progress, last workout, records, BMI, distance. */
+async function summaryExtra(now: number, sod: number, finished: Workout[], steps: number): Promise<SummaryExtra> {
+  const t = await loadTargets()
+  const s = t.settings
+  const lb = s.weightUnit === 'lb'
+  const food = live(await db.food.where('at').aboveOrEqual(sod).toArray())
+  const diet = live(await db.diets.where('active').equals(1).toArray())[0]
+  const ticked = new Set(food.map((f) => f.meal).filter(Boolean))
+  const nextMeal = diet?.meals.find((_, i) => !ticked.has(diet.id + ':' + i))
+
+  const w = await activeWorkout()
+  let active: SummaryExtra['active'] = null
+  if (w) {
+    const rows = live(await db.sets.where('workoutId').equals(w.id).toArray()).filter((x) => !x.warm)
+    const pos = (x: SetRow) => { const i = w.order.indexOf(x.exerciseId); return (i < 0 ? 999 : i) * 1000 + x.order }
+    const nextSet = rows.filter((x) => !x.done).sort((a, b) => pos(a) - pos(b))[0]
+    const ex = nextSet ? await db.exercises.get(nextSet.exerciseId) : undefined
+    active = {
+      name: w.name, exercise: ex?.name ?? '', setsDone: rows.filter((x) => x.done).length, setsTotal: rows.length,
+      startedAt: w.clockStart != null ? w.clockStart - (w.clockMs ?? 0) : null,
+      paused: w.clockStart == null && (w.clockMs ?? 0) > 0,
+    }
+  }
+
+  const lastW = [...finished].sort((a, b) => b.startedAt - a.startedAt)[0]
+  let last: SummaryExtra['last'] = null
+  if (lastW) {
+    const rows = live(await db.sets.where('workoutId').equals(lastW.id).toArray()).filter((x) => x.done && !x.warm)
+    const kg = rows.reduce((a, x) => a + (x.kg ?? 0) * (x.reps ?? 0), 0)
+    last = { name: lastW.name, date: dayKey(lastW.startedAt), minutes: Math.round(((lastW.endedAt ?? lastW.startedAt) - lastW.startedAt) / 60000), volume: Math.round(lb ? kg * 2.2046226218 : kg), unit: s.weightUnit }
+  }
+  const weekStart = startOfWeek(now)
+  const weekIds = new Set(finished.filter((x) => x.startedAt >= weekStart).map((x) => x.id))
+  const prsWeek = live(await db.sets.where('at').aboveOrEqual(weekStart).toArray()).filter((x) => x.isPR && weekIds.has(x.workoutId)).length
+
+  return {
+    food: { kcal: Math.round(food.reduce((a, f) => a + f.kcal, 0)), goal: Math.round(t.kcal), protein: Math.round(food.reduce((a, f) => a + f.protein, 0)), proteinGoal: Math.round(t.macros.protein) },
+    meal: nextMeal ? { name: nextMeal.name, text: nextMeal.items.slice(0, 3).map((i) => i.name).join(', '), kcal: Math.round(nextMeal.items.reduce((a, i) => a + i.kcal, 0)) } : null,
+    active, last, prsWeek,
+    bmi: t.bmi ? Math.round(t.bmi * 10) / 10 : null,
+    distance: stepsDistance(steps, s.heightCm, s.distanceUnit),
+  }
+}
+
+/** Opens a screen asked for by a widget or link. */
+function openScreen(screen: OpenScreen): void {
+  if (screen === 'workout' || screen === 'progress') return nav.go(screen)
+  nav.go('today')
+  if (screen === 'water') void import('../screens/Water').then((m) => nav.push(() => createElement(m.Water)))
+  if (screen === 'diet') void import('../screens/Diet').then((m) => nav.push(() => createElement(m.Diet)))
+  if (screen === 'body') void import('../screens/BodyStats').then((m) => nav.push(() => createElement(m.BodyStats)))
+}
+
 let pushTimer: ReturnType<typeof setTimeout> | undefined
 /** Hands the latest numbers to widgets (debounced; does nothing on the web). */
-export function pushSummary(): void {
+export function pushSummary(now = false): void {
   if (!isNative) return
   clearTimeout(pushTimer)
-  pushTimer = setTimeout(() => {
-    void currentSummary().then((sum) => safe(() => FitWidgets.setSummary({ json: JSON.stringify(sum) })))
-  }, 400)
+  const send = () => void currentSummary().then((sum) => safe(() => FitWidgets.setSummary({ json: JSON.stringify(sum) })))
+  // when the app is going to the background there may be no "400 ms later"
+  if (now) send()
+  else pushTimer = setTimeout(send, 400)
 }
 
 // ---------------------------------------------------------------- what reminders need to know
@@ -168,6 +227,15 @@ export async function reminderContext(): Promise<NotifyContext> {
 
 // ---------------------------------------------------------------- actions ← widgets, tiles, shortcuts, tray
 
+// A "Set done" tap can arrive before the workout screen exists (app opened by the tap).
+// The screen claims it when it appears; whoever handles it first clears it.
+let pendingSetDone = 0
+export function takeSetDone(): boolean {
+  const fresh = pendingSetDone > 0 && Date.now() - pendingSetDone < 20000
+  pendingSetDone = 0
+  return fresh
+}
+
 /** Runs an action string from outside the app. Returns false when it was not understood. */
 export async function handleAction(raw: string): Promise<boolean> {
   const a = parseAction(raw)
@@ -190,8 +258,8 @@ export async function handleAction(raw: string): Promise<boolean> {
     case 'rest': rest.add(a.delta); break
     case 'restSkip': rest.stop(); break
     case 'clockToggle': { const w = await activeWorkout(); if (w) await toggleClock(w); break }
-    case 'setDone': nav.go('workout'); window.dispatchEvent(new CustomEvent('fit:set-done')); break
-    case 'open': nav.go(a.screen === 'progress' ? 'progress' : a.screen === 'workout' ? 'workout' : 'today'); break
+    case 'setDone': pendingSetDone = Date.now(); nav.go('workout'); window.dispatchEvent(new CustomEvent('fit:set-done')); break
+    case 'open': openScreen(a.screen); break
   }
   return true
 }
@@ -327,7 +395,7 @@ export function initBridge(): void {
       if (!nav.pop() && !nav.home()) void App.minimizeApp()
     })
     void App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) { void drainActions(); void importHealth(); void importSteps() } else pushSummary()
+      if (isActive) { void drainActions(); void importHealth(); void importSteps() } else pushSummary(true)
     })
     // fitnote:// links are turned into actions natively (queued or sent as `fitAction`),
     // so they are deliberately not handled again here.

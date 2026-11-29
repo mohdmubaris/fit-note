@@ -60,13 +60,17 @@ export function IntervalTimer() {
   const elapsed = startedAt === null ? 0 : ((pausedAt ?? now) - startedAt) / 1000
   const st = startedAt === null ? null : intervalState(config, elapsed)
   const last = useRef('')
+  const lastShown = useRef('')
 
   // Chime and buzz on every phase change.
   useEffect(() => {
-    if (!st) { last.current = ''; return }
+    if (!st) { last.current = ''; lastShown.current = ''; return }
     const key = `${st.phase}-${st.round}`
     if (last.current && last.current !== key) { softChime(); haptic('success') }
-    if (last.current !== key) {
+    // the timer outside the app follows phase changes and pause / resume
+    const shown = `${key}-${pausedAt === null ? 'run' : 'hold'}`
+    if (lastShown.current !== shown) {
+      lastShown.current = shown
       if (st.phase === 'done') timerStop('interval')
       else {
         const len = st.phase === 'prepare' ? config.prepare : st.phase === 'work' ? config.work : config.rest
@@ -74,12 +78,13 @@ export function IntervalTimer() {
           id: 'interval', mode: 'down', title: PHASE[st.phase].label, emoji: st.phase === 'rest' ? '😮‍💨' : '⚡',
           subtitle: st.round > 0 ? `Round ${st.round} of ${config.rounds}` : `${config.rounds} rounds`,
           color: st.phase === 'rest' ? '#64D2FF' : '#FF453A', endsAt: Date.now() + st.left * 1000, total: len,
+          paused: pausedAt !== null, pausedText: pausedAt !== null ? fmtDuration(Math.ceil(st.left)) : undefined,
         })
       }
     }
     last.current = key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [st])
+  }, [st, pausedAt])
 
   useEffect(() => () => timerStop('interval'), [])
 

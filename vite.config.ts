@@ -46,7 +46,9 @@ export default defineConfig({
       },
     }),
   ],
-  server: { port: 5183, strictPort: true },
+  // host: true = also reachable from a phone on the same Wi-Fi (http://<this PC's address>:5183)
+  server: { port: 5183, strictPort: true, host: true },
+  preview: { host: true },
   build: {
     chunkSizeWarningLimit: 900,
     // two pages: the app (index.html) and the owner's admin panel (admin.html)

@@ -11,7 +11,7 @@ import WidgetKit
 enum FitShared {
     static let fallback = "group.com.fitnote.app"
     static let queueKey = "fit.actions"
-    static let summaryKey = "summary"
+    static let summaryKey = "fit.summary"
     static let pendingWaterKey = "fit.water.pending"
     static let hintKey = "fit.hint"
     static let pingKey = "ext.ping"
@@ -33,21 +33,64 @@ enum FitShared {
         return ent
     }
 
-    /// The App Group really granted to this install. Tools like Sideloadly re-sign the app and may rename
-    /// "group.com.fitnote.app"; the real name is read from the signing profile inside the bundle.
-    static let id: String = {
+    static func isOurs(_ group: String) -> Bool {
+        group.lowercased().contains("fitnote")
+    }
+
+    /// Every App Group this install can really use, best first. Tools like Sideloadly re-sign the app and
+    /// may rename "group.com.fitnote.app"; the real names are read from the signing profile inside the bundle.
+    /// The order depends only on the names, so the app and the widget extension pick the same group.
+    static let groups: [String] = {
         var names: [String] = []
-        if let groups = profileEntitlements()?["com.apple.security.application-groups"] as? [String] {
-            names += groups.filter { !$0.contains("*") }.sorted { $0.contains("fitnote") && !$1.contains("fitnote") }
+        if let list = profileEntitlements()?["com.apple.security.application-groups"] as? [String] {
+            let usable = list.filter { !$0.contains("*") }
+            names += usable.filter { isOurs($0) }.sorted()
+            names += usable.filter { !isOurs($0) }.sorted()
         }
         names.append(fallback)
-        return names.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil } ?? fallback
+        var seen = Set<String>()
+        var result: [String] = []
+        for name in names {
+            if seen.contains(name) { continue }
+            seen.insert(name)
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) != nil {
+                result.append(name)
+            }
+        }
+        return result
+    }()
+
+    /// summary.json inside one group. A group that is not named after Fit Note gets its own file name,
+    /// so another app of the same developer is never overwritten.
+    static func summaryFile(in group: String) -> URL? {
+        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        return dir.appendingPathComponent(isOurs(group) ? "summary.json" : "fitnote-summary.json")
+    }
+
+    /// The group in use. The app takes the first usable one (and writes the summary into all of them);
+    /// the widget extension takes the first one where the app has already left a summary.
+    static let id: String = {
+        if isExtension {
+            for g in groups {
+                if let f = summaryFile(in: g), FileManager.default.fileExists(atPath: f.path) { return g }
+            }
+        }
+        return groups.first ?? fallback
     }()
 
     static var container: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) }
     /// shared defaults; without a working App Group this is still a private suite, so the app keeps working
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? UserDefaults.standard }
-    static var file: URL? { container?.appendingPathComponent("summary.json") }
+    static var file: URL? { summaryFile(in: id) }
+
+    /// the shared defaults of every usable group: the app reads the action queue from all of them
+    static var allDefaults: [UserDefaults] {
+        var list: [UserDefaults] = [defaults]
+        for g in groups where g != id {
+            if let d = UserDefaults(suiteName: g) { list.append(d) }
+        }
+        return list
+    }
 
     // MARK: summary
 
@@ -57,16 +100,21 @@ enum FitShared {
         return nil
     }
 
+    /// Saves the summary where the widgets read it: the file in every usable group, plus the shared defaults.
     @discardableResult
     static func saveSummary(_ json: String) -> Bool {
         defaults.set(json, forKey: summaryKey)
-        guard let f = file else { return false }
-        do {
-            try json.write(to: f, atomically: true, encoding: .utf8)
-            return true
-        } catch {
-            return false
+        var saved = false
+        for g in groups {
+            guard let f = summaryFile(in: g) else { continue }
+            do {
+                try json.write(to: f, atomically: true, encoding: .utf8)
+                saved = true
+            } catch {
+                continue
+            }
         }
+        return saved
     }
 
     /// lets the app see that the widgets really share its storage
@@ -95,7 +143,8 @@ enum FitShared {
         let a = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty, a.count <= 32 else { return nil }
         switch a {
-        case "start", "set:done", "rest:+15", "rest:-15", "rest:skip", "open:workout", "open:water", "open:progress", "clock:toggle":
+        case "start", "set:done", "rest:+15", "rest:-15", "rest:skip", "clock:toggle",
+             "open:workout", "open:water", "open:progress", "open:diet", "open:body", "open:today", "open:steps":
             return a
         default:
             break
@@ -122,12 +171,20 @@ enum FitShared {
         return true
     }
 
-    /// Returns and clears the queue.
+    /// Returns and clears the queue (of every usable group, in case the widgets ended up in another one).
     static func drain() -> [String] {
         lock.lock()
-        let list = defaults.stringArray(forKey: queueKey) ?? []
-        if !list.isEmpty { defaults.removeObject(forKey: queueKey) }
-        defaults.removeObject(forKey: pendingWaterKey)
+        var list: [String] = []
+        for d in allDefaults {
+            let part = d.stringArray(forKey: queueKey) ?? []
+            if !part.isEmpty {
+                list += part
+                d.removeObject(forKey: queueKey)
+            }
+            if d.object(forKey: pendingWaterKey) != nil {
+                d.removeObject(forKey: pendingWaterKey)
+            }
+        }
         lock.unlock()
         return list
     }
@@ -142,17 +199,22 @@ enum FitShared {
 
     // MARK: water logged from a widget, shown at once (the app adds it for real the next time it runs)
 
-    static func today() -> String {
+    /// "2026-11-28" in the phone's own time zone, the same way the web app names a day
+    static func day(_ date: Date) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
+        return f.string(from: date)
+    }
+
+    static func today() -> String {
+        day(Date())
     }
 
     static func pendingWater() -> Int {
         guard let d = defaults.dictionary(forKey: pendingWaterKey), (d["day"] as? String) == today() else { return 0 }
-        return (d["ml"] as? Int) ?? 0
+        return (d["ml"] as? NSNumber)?.intValue ?? 0
     }
 
     /// Queue "water:<ml>" and remember it so the widgets can show it before the app runs.
@@ -196,13 +258,18 @@ struct FitTimerAttributes: ActivityAttributes {
         var total: Int
         var paused: Bool
         var pausedText: String
+        /// the countdown has ended: show the "Go" / "Done" state instead of a clock
+        var done: Bool
+        /// the word to show when the countdown has ended ("" = "Go" for rest, "Done" otherwise)
+        var doneText: String
 
         enum CodingKeys: String, CodingKey {
-            case id, mode, title, subtitle, emoji, colorHex, endsAt, startedAt, total, paused, pausedText
+            case id, mode, title, subtitle, emoji, colorHex, endsAt, startedAt, total, paused, pausedText, done, doneText
         }
 
         init(id: String, mode: String, title: String, subtitle: String, emoji: String, colorHex: String,
-             endsAt: Date?, startedAt: Date?, total: Int, paused: Bool, pausedText: String) {
+             endsAt: Date?, startedAt: Date?, total: Int, paused: Bool, pausedText: String,
+             done: Bool = false, doneText: String = "") {
             self.id = id
             self.mode = mode
             self.title = title
@@ -214,6 +281,8 @@ struct FitTimerAttributes: ActivityAttributes {
             self.total = total
             self.paused = paused
             self.pausedText = pausedText
+            self.done = done
+            self.doneText = doneText
         }
 
         /// tolerant: a missing or odd field never breaks the activity
@@ -230,12 +299,36 @@ struct FitTimerAttributes: ActivityAttributes {
             total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
             paused = (try? c.decodeIfPresent(Bool.self, forKey: .paused)) ?? false
             pausedText = (try? c.decodeIfPresent(String.self, forKey: .pausedText)) ?? ""
+            done = (try? c.decodeIfPresent(Bool.self, forKey: .done)) ?? false
+            doneText = (try? c.decodeIfPresent(String.self, forKey: .doneText)) ?? ""
         }
 
         /// a countdown that is running right now
-        var isCountdown: Bool { mode != "up" && !paused && endsAt != nil }
+        var isCountdown: Bool { mode != "up" && !paused && !done && endsAt != nil }
         /// a count-up clock that is running right now
         var isCountUp: Bool { mode == "up" && !paused && startedAt != nil }
+
+        /// the title, or a plain name for the timer when the app sent none
+        var name: String {
+            if !title.isEmpty { return title }
+            return id == "workout" ? "Workout" : (id == "interval" ? "Interval" : "Rest")
+        }
+
+        /// emoji + title
+        var heading: String {
+            emoji.isEmpty ? name : emoji + " " + name
+        }
+
+        /// the word shown when a countdown has ended
+        var doneLabel: String {
+            if !doneText.isEmpty { return doneText }
+            return id == "rest" ? "Go" : "Done"
+        }
+
+        /// the line under the title when a countdown has ended
+        var doneStatus: String {
+            id == "rest" ? "Rest is over, next set" : "Time is up"
+        }
     }
 
     var id: String
@@ -253,13 +346,17 @@ enum FitRestAdjust {
             var state = activity.content.state
             guard !state.paused, let current = state.endsAt else { continue }
             let delta: TimeInterval = change == "+15" ? 15 : -15
-            let end = max(current, Date()).addingTimeInterval(delta)
-            if end <= Date() {
+            let now = Date()
+            let end = max(current, now).addingTimeInterval(delta)
+            if end <= now {
                 await activity.end(nil, dismissalPolicy: .immediate)
                 continue
             }
+            // a rest that was already over starts again with just the added time
+            let wasOver = state.done || current <= now
             state.endsAt = end
-            state.total = max(1, state.total + Int(delta))
+            state.total = wasOver ? max(1, Int(end.timeIntervalSince(now).rounded())) : max(1, state.total + Int(delta))
+            state.done = false
             await activity.update(ActivityContent(state: state, staleDate: end))
         }
     }

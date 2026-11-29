@@ -1,295 +1,13 @@
-import ActivityKit
 import AppIntents
 import SwiftUI
 import WidgetKit
 
-// Fit Note home-screen & Lock Screen widgets, the rest-timer Live Activity and the iOS 18 controls.
+// Fit Note home-screen & Lock Screen widgets.
 // The app writes a ready-to-show summary into the shared App Group (see FitWidgetsPlugin.swift and
 // docs/NATIVE-CONTRACT.md §2); these widgets only display it, so they work while the app is closed.
-// Shared helpers (App Group, action queue, intents) live in FitShared.swift.
-
-// ═════════ summary.json, read tolerantly ═════════
-// Every field is optional and read on its own: one bad or missing field never blanks a widget.
-
-struct FitKey: CodingKey {
-    var stringValue: String
-    var intValue: Int? { nil }
-    init(_ name: String) { stringValue = name }
-    init?(stringValue: String) { self.stringValue = stringValue }
-    init?(intValue: Int) { return nil }
-}
-
-extension KeyedDecodingContainer where Key == FitKey {
-    /// a number, also accepted as "12.5" or true/false
-    func num(_ name: String) -> Double? {
-        let key = FitKey(name)
-        var value: Double? = nil
-        if let v = try? decode(Double.self, forKey: key) {
-            value = v
-        } else if let s = try? decode(String.self, forKey: key) {
-            value = Double(s.trimmingCharacters(in: .whitespaces))
-        } else if let b = try? decode(Bool.self, forKey: key) {
-            value = b ? 1 : 0
-        }
-        guard let v = value, v.isFinite, abs(v) < 1e15 else { return nil }
-        return v
-    }
-
-    func int(_ name: String) -> Int? {
-        guard let v = num(name) else { return nil }
-        return Int(v.rounded())
-    }
-
-    func str(_ name: String) -> String? {
-        let key = FitKey(name)
-        if let s = try? decode(String.self, forKey: key) { return s }
-        if let v = try? decode(Double.self, forKey: key), v.isFinite, abs(v) < 1e15 { return fitNum(v) }
-        return nil
-    }
-
-    func bool(_ name: String) -> Bool? {
-        let key = FitKey(name)
-        if let b = try? decode(Bool.self, forKey: key) { return b }
-        if let v = try? decode(Double.self, forKey: key) { return v != 0 }
-        if let s = try? decode(String.self, forKey: key) { return s == "true" || s == "1" }
-        return nil
-    }
-
-    func obj<T: Decodable>(_ name: String, _ type: T.Type) -> T? {
-        return try? decodeIfPresent(type, forKey: FitKey(name))
-    }
-}
-
-/// one array element that never fails to decode
-struct FitLooseBool: Decodable {
-    let value: Bool
-    init(from decoder: Decoder) throws {
-        guard let c = try? decoder.singleValueContainer() else {
-            value = false
-            return
-        }
-        if let b = try? c.decode(Bool.self) {
-            value = b
-        } else if let n = try? c.decode(Double.self) {
-            value = n != 0
-        } else if let s = try? c.decode(String.self) {
-            value = s == "true" || s == "1"
-        } else {
-            value = false
-        }
-    }
-}
-
-/// one array element that never fails to decode
-struct FitLooseNumber: Decodable {
-    let value: Double?
-    init(from decoder: Decoder) throws {
-        guard let c = try? decoder.singleValueContainer() else {
-            value = nil
-            return
-        }
-        if let n = try? c.decode(Double.self) {
-            value = n.isFinite && abs(n) < 1e15 ? n : nil
-        } else if let s = try? c.decode(String.self) {
-            value = Double(s)
-        } else {
-            value = nil
-        }
-    }
-}
-
-struct FitRing {
-    var value: Double = 0
-    var goal: Double = 0
-    var unit: String = ""
-    var pct: Double { goal > 0 ? min(1, max(0, value / goal)) : 0 }
-}
-
-extension FitRing: Decodable {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        value = max(0, c.num("value") ?? 0)
-        goal = max(0, c.num("goal") ?? 0)
-        unit = c.str("unit") ?? ""
-    }
-}
-
-struct FitRings: Decodable {
-    var move: FitRing?
-    var workout: FitRing?
-    var steps: FitRing?
-    var water: FitRing?
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        move = c.obj("move", FitRing.self)
-        workout = c.obj("workout", FitRing.self)
-        steps = c.obj("steps", FitRing.self)
-        water = c.obj("water", FitRing.self)
-    }
-}
-
-struct FitWeek: Decodable {
-    var done: Int
-    var target: Int
-    var days: [Bool]
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        done = max(0, c.int("done") ?? 0)
-        target = max(0, c.int("target") ?? 0)
-        days = (c.obj("days", [FitLooseBool].self) ?? []).prefix(7).map { $0.value }
-    }
-}
-
-struct FitNext {
-    var name: String = "Workout"
-    var exercises: Int? = nil
-    var minutes: Int? = nil
-}
-
-extension FitNext: Decodable {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        let n = (c.str("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        name = n.isEmpty ? "Workout" : n
-        exercises = c.int("exercises")
-        minutes = c.int("minutes")
-    }
-}
-
-struct FitWeight {
-    var value: Double? = nil
-    var unit: String = "kg"
-    var trend: [Double] = []
-}
-
-extension FitWeight: Decodable {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        value = c.num("value")
-        let u = c.str("unit") ?? ""
-        unit = u.isEmpty ? "kg" : u
-        trend = (c.obj("trend", [FitLooseNumber].self) ?? []).compactMap { $0.value }.suffix(30).map { $0 }
-    }
-}
-
-struct FitRest {
-    var endsAt: Date = Date()
-    var total: Int = 0
-}
-
-extension FitRest: Decodable {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        guard let ms = c.num("endsAt"), ms > 0 else {
-            throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "rest.endsAt missing"))
-        }
-        endsAt = Date(timeIntervalSince1970: ms / 1000)
-        total = max(0, min(86_400, c.int("total") ?? 0))
-    }
-}
-
-struct FitSummary {
-    var date: String? = nil
-    var move: FitRing? = nil
-    var workout: FitRing? = nil
-    var steps: FitRing? = nil
-    var water: FitRing? = nil
-    var streak: Int = 0
-    var weekDone: Int = 0
-    var weekTarget: Int = 0
-    var days: [Bool] = []
-    var next: FitNext? = nil
-    var weight: FitWeight? = nil
-    var rest: FitRest? = nil
-    var glassMl: Int = 250
-    var hideNumbers: Bool = false
-}
-
-extension FitSummary: Decodable {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: FitKey.self)
-        date = c.str("date")
-        let rings = c.obj("rings", FitRings.self)
-        move = rings?.move
-        workout = rings?.workout
-        steps = rings?.steps
-        water = rings?.water
-        streak = max(0, c.int("streak") ?? 0)
-        let week = c.obj("week", FitWeek.self)
-        weekDone = week?.done ?? 0
-        weekTarget = week?.target ?? 0
-        days = week?.days ?? []
-        next = c.obj("next", FitNext.self)
-        weight = c.obj("weight", FitWeight.self)
-        rest = c.obj("rest", FitRest.self)
-        let glass = c.int("glassMl") ?? 250
-        glassMl = glass > 0 && glass <= 5000 ? glass : 250
-        hideNumbers = c.bool("hideNumbers") ?? false
-    }
-}
-
-extension FitSummary {
-    static let sample: FitSummary = {
-        var s = FitSummary()
-        s.move = FitRing(value: 220, goal: 400, unit: "kcal")
-        s.workout = FitRing(value: 18, goal: 45, unit: "min")
-        s.steps = FitRing(value: 6240, goal: 8000, unit: "steps")
-        s.water = FitRing(value: 1250, goal: 2000, unit: "ml")
-        s.streak = 3
-        s.weekDone = 3
-        s.weekTarget = 4
-        s.days = [true, false, true, false, false, true, false]
-        s.next = FitNext(name: "Push day", exercises: 6, minutes: 40)
-        s.weight = FitWeight(value: 78.4, unit: "kg", trend: [80.1, 79.6, 79.1, 78.4])
-        return s
-    }()
-
-    /// What the app last saved, adjusted for "now": yesterday's rings start at zero,
-    /// and water logged from a widget is shown before the app has run.
-    static func load() -> FitSummary? {
-        guard let json = FitShared.summaryJSON(), let data = json.data(using: .utf8),
-              var s = try? JSONDecoder().decode(FitSummary.self, from: data) else { return nil }
-        if let d = s.date, !d.isEmpty, d != FitShared.today() {
-            s.move?.value = 0
-            s.workout?.value = 0
-            s.steps?.value = 0
-            s.water?.value = 0
-        }
-        let pending = FitShared.pendingWater()
-        if pending > 0 {
-            var w = s.water ?? FitRing(value: 0, goal: 2000, unit: "ml")
-            if w.unit.isEmpty || w.unit.lowercased() == "ml" {
-                w.value += Double(pending)
-                s.water = w
-            }
-        }
-        return s
-    }
-
-    var ringList: [(Double, Color)] {
-        [(move?.pct ?? 0, fitRed), (workout?.pct ?? 0, fitGreen), (steps?.pct ?? 0, fitBlue), (water?.pct ?? 0, fitTeal)]
-    }
-
-    /// "220 / 400 kcal", or dots when numbers are hidden
-    func text(_ ring: FitRing?) -> String {
-        guard let r = ring else { return "–" }
-        if hideNumbers { return fitHidden }
-        let unit = r.unit.isEmpty ? "" : " " + r.unit
-        if r.goal > 0 { return fitNum(r.value) + " / " + fitNum(r.goal) + unit }
-        return fitNum(r.value) + unit
-    }
-
-    func percent(_ ring: FitRing?) -> String {
-        guard let r = ring else { return "–" }
-        return "\(Int((r.pct * 100).rounded()))%"
-    }
-
-    /// the rest that is still running at this moment of the timeline
-    func activeRest(at date: Date) -> FitRest? {
-        guard let r = rest, r.endsAt > date else { return nil }
-        return r
-    }
-}
+// - FitShared.swift: App Group, action queue, intents (also compiled into the app)
+// - FitModel.swift:  summary.json, read tolerantly
+// - FitLive.swift:   Live Activities / Dynamic Island and the iOS 18 controls
 
 // ═════════ timeline ═════════
 
@@ -304,17 +22,27 @@ struct FitProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (FitEntry) -> Void) {
-        completion(FitEntry(date: Date(), s: FitSummary.load() ?? FitSummary.sample))
+        // the widget gallery shows example numbers; a real widget never shows made-up ones
+        let s = FitSummary.load() ?? (context.isPreview ? FitSummary.sample : nil)
+        completion(FitEntry(date: Date(), s: s))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<FitEntry>) -> Void) {
         FitShared.ping()
         let now = Date()
-        let s = FitSummary.load()
-        var entries = [FitEntry(date: now, s: s)]
+        var entries = [FitEntry(date: now, s: FitSummary.load(at: now))]
+        var marks: [Date] = []
         // when the rest ends, the Rest widget goes back to "no rest running"
-        if let end = s?.rest?.endsAt, end > now {
-            entries.append(FitEntry(date: end, s: s))
+        if let end = entries[0].s?.rest?.endsAt, end > now {
+            marks.append(end)
+        }
+        // at midnight the daily numbers start again from zero
+        let cal = Calendar.current
+        if let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)), midnight > now {
+            marks.append(midnight.addingTimeInterval(1))
+        }
+        for mark in marks.sorted() {
+            entries.append(FitEntry(date: mark, s: FitSummary.load(at: mark)))
         }
         // the app reloads the widgets whenever data changes; this is only a safety refresh
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
@@ -333,20 +61,22 @@ let fitBlue = Color(red: 0.039, green: 0.518, blue: 1.0)
 let fitTeal = Color(red: 0.392, green: 0.824, blue: 1.0)
 let fitOrange = Color(red: 1.0, green: 0.624, blue: 0.039)
 let fitPurple = Color(red: 0.749, green: 0.353, blue: 0.949)
-let fitHidden = "•••"
-
-func fitNum(_ v: Double) -> String {
-    if v == v.rounded() { return String(Int(v)) }
-    return String(format: "%.1f", v)
-}
 
 func fitURL(_ action: String) -> URL {
     URL(string: "fitnote://action/" + action) ?? URL(fileURLWithPath: "/")
 }
 
-/// Background and padding for every widget size, including the Lock Screen ones.
+extension FitSummary {
+    var ringList: [(Double, Color)] {
+        [(move?.pct ?? 0, fitRed), (workout?.pct ?? 0, fitGreen), (steps?.pct ?? 0, fitBlue), (water?.pct ?? 0, fitTeal)]
+    }
+}
+
+/// Background, padding and the tap target for every widget size, including the Lock Screen ones.
 struct FitFrame<Content: View>: View {
     @Environment(\.widgetFamily) var family
+    let s: FitSummary?
+    let url: (FitSummary?, WidgetFamily) -> String
     let content: Content
 
     var isAccessory: Bool {
@@ -354,6 +84,10 @@ struct FitFrame<Content: View>: View {
     }
 
     var body: some View {
+        framed.widgetURL(fitURL(url(s, family)))
+    }
+
+    @ViewBuilder var framed: some View {
         if #available(iOSApplicationExtension 17.0, *) {
             content.containerBackground(for: .widget) { isAccessory ? Color.clear : fitBg }
         } else if isAccessory {
@@ -423,10 +157,75 @@ struct FitHeader: View {
     }
 }
 
+/// the big number of a small widget
+struct FitBig: View {
+    let text: String
+    var size: CGFloat = 28
+    var color: Color = .white
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .foregroundColor(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+}
+
+struct FitNote: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.caption2).foregroundColor(fitDim).lineLimit(1).minimumScaleFactor(0.7)
+    }
+}
+
+/// a button-shaped label
+struct FitPill: View {
+    let text: String
+    let color: Color
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundColor(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(Capsule().fill(color))
+    }
+}
+
+/// icon, small title and value on one line (large widget)
+struct FitLine: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let value: String
+    var detail: String = ""
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundColor(color).frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.caption2).foregroundColor(fitDim).lineLimit(1)
+                Text(value).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 4)
+            if !detail.isEmpty {
+                Text(detail).font(.caption2).foregroundColor(fitDim).lineLimit(1)
+            }
+        }
+    }
+}
+
+struct FitRule: View {
+    var body: some View {
+        Rectangle().fill(fitTrack).frame(height: 1)
+    }
+}
+
 /// shown before the app has saved anything
 struct FitEmpty: View {
     @Environment(\.widgetFamily) var family
     var text = "Open Fit Note once to show your day here"
+    var symbol = "dumbbell.fill"
     var body: some View {
         switch family {
         case .accessoryInline:
@@ -434,21 +233,40 @@ struct FitEmpty: View {
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: "dumbbell.fill").font(.title3)
+                Image(systemName: symbol).font(.title3)
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("Fit Note").font(.headline)
-                Text("Open the app once").font(.caption2)
+                Text("Open Fit Note").font(.caption2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                FitHeader(symbol: "dumbbell.fill", title: "Fit Note", color: fitRed)
+                FitHeader(symbol: symbol, title: "Fit Note", color: fitRed)
                 Spacer(minLength: 0)
-                Text(text).font(.footnote).foregroundColor(.white)
+                Text("Open Fit Note").font(.headline).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+                Text(text).font(.caption2).foregroundColor(fitDim).lineLimit(3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// a Lock Screen circle with an icon and a short word
+struct FitCircle: View {
+    let symbol: String
+    var text: String = ""
+    var body: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Image(systemName: symbol).font(.system(size: text.isEmpty ? 20 : 14, weight: .bold))
+                if !text.isEmpty {
+                    Text(text).font(.system(size: 13, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5)
+                }
+            }
+            .padding(4)
         }
     }
 }
@@ -479,7 +297,84 @@ struct FitTimerBar: View {
     }
 }
 
-// ═════════ 1. Rings (small, medium, Lock Screen) ═════════
+/// the workout clock: counts up by itself, or says that it is paused
+struct FitClockText: View {
+    let active: FitActive
+    var body: some View {
+        if active.paused {
+            Text("Paused")
+        } else if let start = active.startedAt {
+            Text(start, style: .timer).monospacedDigit()
+        } else {
+            Text("In progress")
+        }
+    }
+}
+
+/// "Set done ✓": runs in the background on iOS 17+, opens the app before that
+struct FitSetDoneButton: View {
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: FitSetDoneIntent()) {
+                FitPill(text: "Set done ✓", color: fitGreen)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Link(destination: fitURL("set:done")) {
+                FitPill(text: "Set done ✓", color: fitGreen)
+            }
+        }
+    }
+}
+
+/// "+ 250 ml": runs in the background on iOS 17+, opens the app before that
+struct FitWaterButton: View {
+    let ml: Int
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: FitWaterIntent(ml: ml)) {
+                FitPill(text: "+ \(ml) ml", color: fitBlue)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Link(destination: fitURL("water:\(ml)")) {
+                FitPill(text: "+ \(ml) ml", color: fitBlue)
+            }
+        }
+    }
+}
+
+struct FitWeekDots: View {
+    let days: [Bool]
+    var size: CGFloat = 14
+    var labels = true
+    var color: Color = fitOrange
+    var now: Date = Date()
+    var body: some View {
+        let names = ["M", "T", "W", "T", "F", "S", "S"]
+        let today = (Calendar.current.component(.weekday, from: now) + 5) % 7
+        HStack(spacing: 3) {
+            ForEach(0..<7, id: \.self) { i in
+                VStack(spacing: 3) {
+                    Circle()
+                        .fill(isDone(i) ? color : fitTrack)
+                        .frame(width: size, height: size)
+                        .overlay(Circle().stroke(Color.white.opacity(i == today ? 0.9 : 0), lineWidth: 1.5))
+                    if labels {
+                        Text(names[i]).font(.system(size: 9, weight: .semibold)).foregroundColor(fitDim)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    func isDone(_ i: Int) -> Bool {
+        i < days.count && days[i]
+    }
+}
+
+// ═════════ 1. Today rings (small, medium, large, Lock Screen) ═════════
 
 struct FitRingRow: View {
     let color: Color
@@ -491,6 +386,67 @@ struct FitRingRow: View {
             Text(label).font(.caption).foregroundColor(fitDim).lineLimit(1)
             Spacer(minLength: 4)
             Text(value).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+        }
+    }
+}
+
+struct FitRingRows: View {
+    let s: FitSummary
+    var spacing: CGFloat = 6
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            FitRingRow(color: fitRed, label: "Move", value: s.text(s.move))
+            FitRingRow(color: fitGreen, label: "Workout", value: s.text(s.workout))
+            FitRingRow(color: fitBlue, label: "Steps", value: s.text(s.steps))
+            FitRingRow(color: fitTeal, label: "Water", value: s.text(s.water))
+        }
+    }
+}
+
+/// rings + this week + next workout + food
+struct RingsLarge: View {
+    let s: FitSummary
+    let now: Date
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 16) {
+                FitRingStack(rings: s.ringList, width: 10, gap: 2)
+                    .frame(width: 112, height: 112)
+                FitRingRows(s: s, spacing: 8)
+            }
+            FitRule()
+            HStack(spacing: 6) {
+                FitHeader(symbol: "flame.fill", title: s.streakText, color: fitOrange)
+                Spacer(minLength: 4)
+                FitNote(text: s.weekTarget > 0 ? "\(s.weekDone) of \(s.weekTarget) this week" : "\(s.weekDone) this week")
+            }
+            FitWeekDots(days: s.days, size: 14, now: now)
+            FitRule()
+            workoutLine
+            foodLine
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder var workoutLine: some View {
+        if let a = s.active {
+            FitLine(symbol: "dumbbell.fill", color: fitGreen, title: "Workout in progress",
+                    value: a.exercise.isEmpty ? a.name : a.exercise, detail: a.setsText)
+        } else if let n = s.next {
+            FitLine(symbol: "dumbbell.fill", color: fitRed, title: "Next workout", value: n.name, detail: s.nextDetail)
+        } else {
+            FitLine(symbol: "dumbbell.fill", color: fitRed, title: "Next workout", value: "Ready when you are")
+        }
+    }
+
+    @ViewBuilder var foodLine: some View {
+        if s.food != nil {
+            FitLine(symbol: "fork.knife", color: fitGreen, title: "Food today", value: s.foodText, detail: s.proteinText ?? "")
+        } else if let m = s.meal {
+            FitLine(symbol: "fork.knife", color: fitGreen, title: "Next meal", value: m.name, detail: m.text)
+        } else {
+            FitLine(symbol: "drop.fill", color: fitTeal, title: "Water today", value: s.text(s.water))
         }
     }
 }
@@ -516,16 +472,13 @@ struct RingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             case .accessoryInline:
                 Text("Move " + s.percent(s.move) + " · Workout " + s.percent(s.workout))
+            case .systemLarge:
+                RingsLarge(s: s, now: e.date)
             case .systemMedium:
                 HStack(spacing: 14) {
                     FitRingStack(rings: s.ringList, width: 9, gap: 2)
                         .frame(width: 106, height: 106)
-                    VStack(alignment: .leading, spacing: 6) {
-                        FitRingRow(color: fitRed, label: "Move", value: s.text(s.move))
-                        FitRingRow(color: fitGreen, label: "Workout", value: s.text(s.workout))
-                        FitRingRow(color: fitBlue, label: "Steps", value: s.text(s.steps))
-                        FitRingRow(color: fitTeal, label: "Water", value: s.text(s.water))
-                    }
+                    FitRingRows(s: s)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
@@ -543,19 +496,134 @@ struct RingsView: View {
     }
 }
 
-// ═════════ 2. Next workout + Start (medium) ═════════
+// ═════════ 2. Next workout + Start (small, medium, Lock Screen) ═════════
 
 struct NextView: View {
+    @Environment(\.widgetFamily) var family
     let e: FitEntry
     var body: some View {
         if let s = e.s {
-            HStack(spacing: 12) {
+            switch family {
+            case .accessoryCircular:
+                FitCircle(symbol: "play.fill", text: "Start")
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Next workout").font(.caption2).lineLimit(1)
+                    Text(s.next?.name ?? "Ready when you are").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(detail(s)).font(.caption2).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            case .accessoryInline:
+                Label(s.next?.name ?? "Start workout", systemImage: "dumbbell.fill")
+            case .systemSmall:
                 VStack(alignment: .leading, spacing: 4) {
                     FitHeader(symbol: "dumbbell.fill", title: "Next workout", color: fitRed)
-                    Spacer(minLength: 0)
                     Text(s.next?.name ?? "Ready when you are")
-                        .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.6)
-                    Text(detail(s)).font(.caption).foregroundColor(fitDim).lineLimit(1)
+                        .font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.6)
+                    FitNote(text: detail(s))
+                    Spacer(minLength: 0)
+                    FitPill(text: "▶ Start", color: fitRed)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            default:
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        FitHeader(symbol: "dumbbell.fill", title: "Next workout", color: fitRed)
+                        Spacer(minLength: 0)
+                        Text(s.next?.name ?? "Ready when you are")
+                            .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(detail(s)).font(.caption).foregroundColor(fitDim).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    Link(destination: fitURL("start")) {
+                        VStack(spacing: 4) {
+                            Image(systemName: "play.fill").font(.system(size: 20, weight: .bold))
+                            Text("Start").font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(width: 84)
+                        .frame(maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 18).fill(fitRed))
+                    }
+                }
+            }
+        } else {
+            FitEmpty()
+        }
+    }
+
+    func detail(_ s: FitSummary) -> String {
+        var parts: [String] = []
+        if !s.nextDetail.isEmpty { parts.append(s.nextDetail) }
+        if s.weekTarget > 0 { parts.append("\(s.weekDone) of \(s.weekTarget) this week") }
+        return parts.isEmpty ? "Tap to begin" : parts.joined(separator: " · ")
+    }
+}
+
+// ═════════ 3. Workout in progress (small, medium, Lock Screen) ═════════
+
+struct ActiveHome: View {
+    @Environment(\.widgetFamily) var family
+    let a: FitActive
+    var body: some View {
+        if family == .systemSmall {
+            VStack(alignment: .leading, spacing: 4) {
+                FitHeader(symbol: "dumbbell.fill", title: FitShared.hint() ?? a.name, color: fitGreen)
+                Text(a.exercise.isEmpty ? a.setsText : a.exercise + " · " + a.setsShort)
+                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+                FitClockText(active: a)
+                    .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.5)
+                Spacer(minLength: 0)
+                FitSetDoneButton()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    FitHeader(symbol: "dumbbell.fill", title: FitShared.hint() ?? "Workout in progress", color: fitGreen)
+                    Spacer(minLength: 0)
+                    Text(a.exercise.isEmpty ? a.name : a.exercise)
+                        .font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.6)
+                    Text(a.exercise.isEmpty ? a.setsText : a.name + " · " + a.setsText).font(.caption).foregroundColor(fitDim).lineLimit(1)
+                    FitBar(value: a.pct, color: fitGreen)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                VStack(spacing: 6) {
+                    FitClockText(active: a)
+                        .font(.system(size: 24, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.5)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                    Spacer(minLength: 0)
+                    FitSetDoneButton()
+                }
+                .frame(width: 108)
+                .frame(maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+/// no workout is running: offer to start the next one
+struct ActiveIdle: View {
+    @Environment(\.widgetFamily) var family
+    let s: FitSummary
+    var body: some View {
+        if family == .systemSmall {
+            VStack(alignment: .leading, spacing: 4) {
+                FitHeader(symbol: "dumbbell.fill", title: "Workout", color: fitGreen)
+                Text("No workout running").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.7)
+                FitNote(text: s.next.map { "Next: " + $0.name } ?? "Ready when you are")
+                Spacer(minLength: 0)
+                FitPill(text: "▶ Start", color: fitRed)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    FitHeader(symbol: "dumbbell.fill", title: "Workout", color: fitGreen)
+                    Spacer(minLength: 0)
+                    Text("No workout running").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(s.next.map { "Next: " + $0.name } ?? "Ready when you are").font(.caption).foregroundColor(fitDim).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 Link(destination: fitURL("start")) {
@@ -569,23 +637,62 @@ struct NextView: View {
                     .background(RoundedRectangle(cornerRadius: 18).fill(fitRed))
                 }
             }
+        }
+    }
+}
+
+struct ActiveView: View {
+    @Environment(\.widgetFamily) var family
+    let e: FitEntry
+    var body: some View {
+        if let s = e.s {
+            switch family {
+            case .accessoryCircular:
+                if let a = s.active {
+                    Gauge(value: a.pct) {
+                        Image(systemName: "dumbbell.fill")
+                    } currentValueLabel: {
+                        Text(a.setsShort).minimumScaleFactor(0.5)
+                    }
+                    .gaugeStyle(.accessoryCircularCapacity)
+                } else {
+                    FitCircle(symbol: "dumbbell.fill")
+                }
+            case .accessoryRectangular:
+                if let a = s.active {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.exercise.isEmpty ? a.name : a.exercise).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(a.setsText).font(.caption2).lineLimit(1)
+                        FitClockText(active: a).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("No workout running").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(s.next.map { "Next: " + $0.name } ?? "Ready when you are").font(.caption2).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            case .accessoryInline:
+                if let a = s.active {
+                    Label((a.exercise.isEmpty ? a.name : a.exercise) + " · " + a.setsShort, systemImage: "dumbbell.fill")
+                } else {
+                    Text("No workout running")
+                }
+            default:
+                if let a = s.active {
+                    ActiveHome(a: a)
+                } else {
+                    ActiveIdle(s: s)
+                }
+            }
         } else {
             FitEmpty()
         }
     }
-
-    func detail(_ s: FitSummary) -> String {
-        var parts: [String] = []
-        if let n = s.next {
-            if let x = n.exercises, x > 0 { parts.append("\(x) exercise\(x == 1 ? "" : "s")") }
-            if let m = n.minutes, m > 0 { parts.append("\(m) min") }
-        }
-        if s.weekTarget > 0 { parts.append("\(s.weekDone) of \(s.weekTarget) this week") }
-        return parts.isEmpty ? "Tap Start to begin" : parts.joined(separator: " · ")
-    }
 }
 
-// ═════════ 3. Rest timer (small + Lock Screen) ═════════
+// ═════════ 4. Rest timer (small + Lock Screen) ═════════
 
 struct RestView: View {
     @Environment(\.widgetFamily) var family
@@ -602,10 +709,7 @@ struct RestView: View {
                 }
                 .progressViewStyle(.circular)
             } else {
-                ZStack {
-                    AccessoryWidgetBackground()
-                    Image(systemName: "timer").font(.title3)
-                }
+                FitCircle(symbol: "timer")
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
@@ -635,34 +739,18 @@ struct RestView: View {
                     FitCountdown(end: r.endsAt, total: r.total)
                         .font(.system(size: 36, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.5)
                     FitTimerBar(end: r.endsAt, total: r.total, color: fitTeal)
-                    Text("Next set when it ends").font(.caption2).foregroundColor(fitDim).lineLimit(1)
+                    FitNote(text: "Next set when it ends")
                 } else {
                     Text("No rest running").font(.footnote.weight(.semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
-                    setDoneButton
+                    FitSetDoneButton()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
-
-    var setDoneLabel: some View {
-        Text("Set done ✓")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity, minHeight: 32)
-            .background(Capsule().fill(fitGreen))
-    }
-
-    @ViewBuilder var setDoneButton: some View {
-        if #available(iOSApplicationExtension 17.0, *) {
-            Button(intent: FitSetDoneIntent()) { setDoneLabel }.buttonStyle(.plain)
-        } else {
-            Link(destination: fitURL("set:done")) { setDoneLabel }
-        }
-    }
 }
 
-// ═════════ 4. Water + quick add (small + Lock Screen) ═════════
+// ═════════ 5. Water + quick add (small + Lock Screen) ═════════
 
 struct WaterView: View {
     @Environment(\.widgetFamily) var family
@@ -684,20 +772,19 @@ struct WaterView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             case .accessoryInline:
-                Text("Water " + (s.hideNumbers ? s.percent(s.water) : s.text(s.water)))
+                Label("Water " + (s.hideNumbers ? s.percent(s.water) : s.text(s.water)), systemImage: "drop.fill")
             default:
                 VStack(alignment: .leading, spacing: 6) {
                     FitHeader(symbol: "drop.fill", title: FitShared.hint() ?? "Water today", color: fitTeal)
-                    Text(s.text(s.water))
-                        .font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(fitTeal).lineLimit(1).minimumScaleFactor(0.6)
+                    FitBig(text: s.text(s.water), size: 18, color: fitTeal)
                     FitBar(value: s.water?.pct ?? 0, color: fitBlue)
                     Spacer(minLength: 2)
-                    addButton(s.glassMl)
+                    FitWaterButton(ml: s.glassMl)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         } else {
-            FitEmpty()
+            FitEmpty(symbol: "drop.fill")
         }
     }
 
@@ -709,54 +796,67 @@ struct WaterView: View {
         }
         .gaugeStyle(.accessoryCircularCapacity)
     }
-
-    func addLabel(_ ml: Int) -> some View {
-        Text("+ \(ml) ml")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity, minHeight: 32)
-            .background(Capsule().fill(fitBlue))
-    }
-
-    @ViewBuilder func addButton(_ ml: Int) -> some View {
-        if #available(iOSApplicationExtension 17.0, *) {
-            Button(intent: FitWaterIntent(ml: ml)) { addLabel(ml) }.buttonStyle(.plain)
-        } else {
-            Link(destination: fitURL("water:\(ml)")) { addLabel(ml) }
-        }
-    }
 }
 
-// ═════════ 5. Streak (small, medium, Lock Screen) ═════════
+// ═════════ 6. Steps, with distance (small + Lock Screen) ═════════
 
-struct FitWeekDots: View {
-    let days: [Bool]
-    var size: CGFloat = 14
-    var labels = true
-    var color: Color = fitOrange
+struct StepsView: View {
+    @Environment(\.widgetFamily) var family
+    let e: FitEntry
     var body: some View {
-        let names = ["M", "T", "W", "T", "F", "S", "S"]
-        let today = (Calendar.current.component(.weekday, from: Date()) + 5) % 7
-        HStack(spacing: 3) {
-            ForEach(0..<7, id: \.self) { i in
-                VStack(spacing: 3) {
-                    Circle()
-                        .fill(isDone(i) ? color : fitTrack)
-                        .frame(width: size, height: size)
-                        .overlay(Circle().stroke(Color.white.opacity(i == today ? 0.9 : 0), lineWidth: 1.5))
-                    if labels {
-                        Text(names[i]).font(.system(size: 9, weight: .semibold)).foregroundColor(fitDim)
-                    }
+        if let s = e.s {
+            switch family {
+            case .accessoryCircular:
+                Gauge(value: s.steps?.pct ?? 0) {
+                    Image(systemName: "figure.walk")
+                } currentValueLabel: {
+                    Text(short(s)).minimumScaleFactor(0.5)
                 }
-                .frame(maxWidth: .infinity)
+                .gaugeStyle(.accessoryCircularCapacity)
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.distanceText.map { "Steps · " + $0 } ?? "Steps").font(.caption2).lineLimit(1)
+                    Text(s.text(s.steps)).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Gauge(value: s.steps?.pct ?? 0) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            case .accessoryInline:
+                Label(s.hideNumbers ? "Steps " + s.percent(s.steps) : s.value(s.steps) + " steps", systemImage: "figure.walk")
+            default:
+                VStack(alignment: .leading, spacing: 5) {
+                    FitHeader(symbol: "figure.walk", title: "Steps", color: fitBlue)
+                    Spacer(minLength: 0)
+                    FitBig(text: s.value(s.steps), size: 30)
+                    FitBar(value: s.steps?.pct ?? 0, color: fitBlue)
+                    FitNote(text: note(s))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
+        } else {
+            FitEmpty(symbol: "figure.walk")
         }
     }
 
-    func isDone(_ i: Int) -> Bool {
-        i < days.count && days[i]
+    /// "6.2k" for the small Lock Screen circle
+    func short(_ s: FitSummary) -> String {
+        if s.hideNumbers { return s.percent(s.steps) }
+        let v = s.steps?.value ?? 0
+        if v >= 10_000 { return "\(Int((v / 1000).rounded()))k" }
+        if v >= 1000 { return String(format: "%.1fk", v / 1000) }
+        return String(Int(v))
+    }
+
+    func note(_ s: FitSummary) -> String {
+        var parts: [String] = []
+        if let g = s.steps?.goal, g > 0 {
+            parts.append(s.hideNumbers ? s.percent(s.steps) + " of goal" : "Goal " + fitGroup(g))
+        }
+        if let d = s.distanceText { parts.append(d) }
+        return parts.isEmpty ? "Today" : parts.joined(separator: " · ")
     }
 }
+
+// ═════════ 7. Streak + week dots (small, medium, Lock Screen) ═════════
 
 struct StreakView: View {
     @Environment(\.widgetFamily) var family
@@ -765,34 +865,28 @@ struct StreakView: View {
         if let s = e.s {
             switch family {
             case .accessoryCircular:
-                ZStack {
-                    AccessoryWidgetBackground()
-                    VStack(spacing: 0) {
-                        Image(systemName: "flame.fill").font(.system(size: 14, weight: .bold))
-                        Text("\(s.streak)").font(.system(size: 18, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
-                    }
-                }
+                FitCircle(symbol: "flame.fill", text: "\(s.streak)")
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label(s.streak)).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                    FitWeekDots(days: s.days, size: 9, labels: false, color: .white)
-                    Text(weekText(s)).font(.caption2).lineLimit(1)
+                    Text(s.streakText).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    FitWeekDots(days: s.days, size: 9, labels: false, color: .white, now: e.date)
+                    Text(s.weekText).font(.caption2).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             case .accessoryInline:
-                Label(label(s.streak), systemImage: "flame.fill")
+                Label(s.streakText, systemImage: "flame.fill")
             case .systemMedium:
                 HStack(spacing: 14) {
                     VStack(spacing: 2) {
                         Image(systemName: "flame.fill").font(.system(size: 30)).foregroundColor(fitOrange)
-                        Text("\(s.streak)").font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(s.streak == 1 ? "day" : "days in a row").font(.caption2).foregroundColor(fitDim).lineLimit(1)
+                        FitBig(text: "\(s.streak)", size: 34)
+                        FitNote(text: s.streak == 1 ? "day" : "days in a row")
                     }
                     .frame(width: 96)
                     VStack(alignment: .leading, spacing: 8) {
                         FitHeader(symbol: "calendar", title: "This week", color: fitOrange)
-                        FitWeekDots(days: s.days, size: 18)
-                        Text(weekText(s)).font(.caption.weight(.semibold)).foregroundColor(.white).lineLimit(1)
+                        FitWeekDots(days: s.days, size: 18, now: e.date)
+                        Text(s.weekText).font(.caption.weight(.semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -801,29 +895,21 @@ struct StreakView: View {
                 VStack(spacing: 4) {
                     HStack(spacing: 6) {
                         Image(systemName: "flame.fill").font(.system(size: 24)).foregroundColor(fitOrange)
-                        Text("\(s.streak)").font(.system(size: 32, weight: .heavy, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+                        FitBig(text: "\(s.streak)", size: 32)
                     }
-                    Text(s.streak == 1 ? "day streak" : "days in a row").font(.caption2).foregroundColor(fitDim).lineLimit(1)
+                    FitNote(text: s.streak == 1 ? "day streak" : "days in a row")
                     Spacer(minLength: 2)
-                    FitWeekDots(days: s.days, size: 12)
+                    FitWeekDots(days: s.days, size: 12, now: e.date)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else {
-            FitEmpty()
+            FitEmpty(symbol: "flame.fill")
         }
-    }
-
-    func label(_ n: Int) -> String {
-        n == 1 ? "1 day streak" : "\(n) days in a row"
-    }
-
-    func weekText(_ s: FitSummary) -> String {
-        s.weekTarget > 0 ? "\(s.weekDone) of \(s.weekTarget) workouts this week" : "\(s.weekDone) workouts this week"
     }
 }
 
-// ═════════ 6. Weight trend (medium) ═════════
+// ═════════ 8. Weight trend (small, medium) ═════════
 
 struct FitSparkline: Shape {
     let values: [Double]
@@ -845,30 +931,49 @@ struct FitSparkline: Shape {
 }
 
 struct WeightView: View {
+    @Environment(\.widgetFamily) var family
     let e: FitEntry
     var body: some View {
         if let s = e.s, let w = s.weight, w.value != nil || !w.trend.isEmpty {
-            HStack(spacing: 14) {
+            if family == .systemSmall {
                 VStack(alignment: .leading, spacing: 4) {
                     FitHeader(symbol: "scalemass.fill", title: "Body weight", color: fitPurple)
-                    Spacer(minLength: 0)
-                    Text(valueText(s, w))
-                        .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(changeText(s, w)).font(.caption).foregroundColor(fitDim).lineLimit(1)
+                    FitBig(text: valueText(s, w), size: 24)
+                    FitNote(text: changeText(s, w))
+                    if w.trend.count > 1 {
+                        FitSparkline(values: w.trend)
+                            .stroke(fitPurple, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                if w.trend.count > 1 {
-                    FitSparkline(values: w.trend)
-                        .stroke(fitPurple, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    Text("Log your weight a few times to see the trend").font(.caption2).foregroundColor(fitDim)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        FitHeader(symbol: "scalemass.fill", title: "Body weight", color: fitPurple)
+                        Spacer(minLength: 0)
+                        FitBig(text: valueText(s, w), size: 26)
+                        Text(detailText(s, w)).font(.caption).foregroundColor(fitDim).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    if w.trend.count > 1 {
+                        FitSparkline(values: w.trend)
+                            .stroke(fitPurple, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Text("Log your weight a few times to see the trend").font(.caption2).foregroundColor(fitDim)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
+        } else if e.s != nil {
+            FitEmpty(text: "Log your body weight in Fit Note to see the trend", symbol: "scalemass.fill")
         } else {
-            FitEmpty(text: "Log your body weight in Fit Note to see the trend")
+            FitEmpty(symbol: "scalemass.fill")
         }
     }
 
@@ -885,52 +990,336 @@ struct WeightView: View {
         if s.hideNumbers { return d < 0 ? "Going down" : "Going up" }
         return (d < 0 ? "−" : "+") + fitNum((abs(d) * 10).rounded() / 10) + " " + w.unit
     }
+
+    /// change, plus the BMI when the app sent it
+    func detailText(_ s: FitSummary, _ w: FitWeight) -> String {
+        let change = changeText(s, w)
+        guard !s.hideNumbers, let b = s.bmi else { return change }
+        return change + " · BMI " + fitNum((b * 10).rounded() / 10)
+    }
+}
+
+// ═════════ 9. Calories / food (small, medium, Lock Screen) ═════════
+
+struct FoodMain: View {
+    let s: FitSummary
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FitHeader(symbol: "fork.knife", title: "Calories", color: fitGreen)
+            Spacer(minLength: 0)
+            FitBig(text: kcalText, size: 28)
+            FitNote(text: goalText)
+            FitBar(value: s.food?.pct ?? 0, color: fitGreen)
+            FitNote(text: s.proteinText ?? (s.meal.map { "Next: " + $0.name } ?? "Today"))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    var kcalText: String {
+        guard let f = s.food else { return "–" }
+        return s.hideNumbers ? fitHidden : fitGroup(f.kcal)
+    }
+
+    var goalText: String {
+        guard let f = s.food else { return "kcal eaten today" }
+        if s.hideNumbers { return "\(Int((f.pct * 100).rounded()))% of today's target" }
+        return f.goal > 0 ? "of " + fitGroup(f.goal) + " kcal" : "kcal eaten today"
+    }
+}
+
+struct FoodMeal: View {
+    let s: FitSummary
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let m = s.meal {
+                FitHeader(symbol: "clock.fill", title: "Next: " + m.name, color: fitOrange)
+                Text(m.text.isEmpty ? m.name : m.text)
+                    .font(.system(size: 14, weight: .semibold)).foregroundColor(.white).lineLimit(3).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if let k = m.kcal, !s.hideNumbers {
+                    FitNote(text: fitGroup(k) + " kcal")
+                }
+            } else {
+                FitHeader(symbol: "checkmark.circle.fill", title: "Meals", color: fitGreen)
+                Text("Nothing left to tick today")
+                    .font(.system(size: 14, weight: .semibold)).foregroundColor(.white).lineLimit(3).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fitCard))
+    }
+}
+
+struct FoodView: View {
+    @Environment(\.widgetFamily) var family
+    let e: FitEntry
+    var body: some View {
+        if let s = e.s, s.food != nil || s.meal != nil {
+            switch family {
+            case .accessoryCircular:
+                Gauge(value: s.food?.pct ?? 0) {
+                    Image(systemName: "fork.knife")
+                } currentValueLabel: {
+                    Image(systemName: "fork.knife").font(.system(size: 12, weight: .bold))
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.meal.map { "Calories · next " + $0.name } ?? "Calories").font(.caption2).lineLimit(1)
+                    Text(s.foodText).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Gauge(value: s.food?.pct ?? 0) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            case .accessoryInline:
+                Label(s.food == nil ? (s.meal?.name ?? "Calories") : s.foodText, systemImage: "fork.knife")
+            case .systemMedium:
+                HStack(spacing: 12) {
+                    FoodMain(s: s)
+                    FoodMeal(s: s)
+                }
+            default:
+                FoodMain(s: s)
+            }
+        } else if e.s != nil {
+            FitEmpty(text: "Set up your diet in Fit Note to see calories here", symbol: "fork.knife")
+        } else {
+            FitEmpty(symbol: "fork.knife")
+        }
+    }
+}
+
+// ═════════ 10. Last workout / PRs this week (small, medium) ═════════
+
+struct LastMain: View {
+    let s: FitSummary
+    let now: Date
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FitHeader(symbol: "checkmark.seal.fill", title: "Last workout", color: fitOrange)
+            Spacer(minLength: 0)
+            Text(s.last?.name ?? "No workout yet")
+                .font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(.white).lineLimit(2).minimumScaleFactor(0.6)
+            FitNote(text: detail)
+            FitNote(text: prs)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    var detail: String {
+        var parts: [String] = []
+        if let d = fitDayLabel(s.last?.date, now: now) { parts.append(d) }
+        if let m = s.last?.minutes { parts.append("\(m) min") }
+        return parts.isEmpty ? "Finish a workout to see it here" : parts.joined(separator: " · ")
+    }
+
+    var prs: String {
+        let n = s.prsWeek ?? 0
+        if n <= 0 { return "No PRs yet this week" }
+        return n == 1 ? "🏆 1 PR this week" : "🏆 \(n) PRs this week"
+    }
+}
+
+struct LastSide: View {
+    let s: FitSummary
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(systemName: "trophy.fill").font(.system(size: 20, weight: .bold)).foregroundColor(fitOrange)
+            FitBig(text: "\(s.prsWeek ?? 0)", size: 30)
+            FitNote(text: (s.prsWeek ?? 0) == 1 ? "PR this week" : "PRs this week")
+            if let v = s.last?.volume, !s.hideNumbers {
+                Spacer(minLength: 2)
+                FitNote(text: fitGroup(v) + " " + (s.last?.unit ?? "kg") + " lifted")
+            }
+        }
+        .padding(10)
+        .frame(width: 118)
+        .frame(maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fitCard))
+    }
+}
+
+struct LastView: View {
+    @Environment(\.widgetFamily) var family
+    let e: FitEntry
+    var body: some View {
+        if let s = e.s {
+            if family == .systemMedium {
+                HStack(spacing: 12) {
+                    LastMain(s: s, now: e.date)
+                    LastSide(s: s)
+                }
+            } else {
+                LastMain(s: s, now: e.date)
+            }
+        } else {
+            FitEmpty(symbol: "trophy.fill")
+        }
+    }
+}
+
+// ═════════ 11. Quick actions (medium) ═════════
+// These work even before the app has saved a summary: they are plain links and App Intents.
+
+struct FitTile: View {
+    let symbol: String
+    let text: String
+    let color: Color
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .bold)).foregroundColor(color)
+            Text(text).font(.system(size: 12, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fitCard))
+    }
+}
+
+struct FitWaterTile: View {
+    let ml: Int
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: FitWaterIntent(ml: ml)) {
+                FitTile(symbol: "drop.fill", text: "+\(ml) ml", color: fitTeal)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Link(destination: fitURL("water:\(ml)")) {
+                FitTile(symbol: "drop.fill", text: "+\(ml) ml", color: fitTeal)
+            }
+        }
+    }
+}
+
+struct QuickView: View {
+    let e: FitEntry
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                FitHeader(symbol: "bolt.fill", title: FitShared.hint() ?? "Fit Note", color: fitRed)
+                Spacer(minLength: 4)
+                if let s = e.s {
+                    FitNote(text: "Water " + s.text(s.water))
+                }
+            }
+            HStack(spacing: 8) {
+                Link(destination: fitURL("start")) {
+                    FitTile(symbol: "play.fill", text: "Start", color: fitRed)
+                }
+                FitWaterTile(ml: e.s?.glassMl ?? FitShared.glassMl)
+                Link(destination: fitURL("open:body")) {
+                    FitTile(symbol: "scalemass.fill", text: "Weight", color: fitPurple)
+                }
+                Link(destination: fitURL("open:diet")) {
+                    FitTile(symbol: "fork.knife", text: "Diet", color: fitGreen)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
 }
 
 // ═════════ widget definitions ═════════
 
-func fitConfig<V: View>(_ kind: String, _ name: String, _ desc: String, _ fams: [WidgetFamily], url: String, @ViewBuilder _ view: @escaping (FitEntry) -> V) -> some WidgetConfiguration {
+func fitConfig<V: View>(_ kind: String, _ name: String, _ desc: String, _ fams: [WidgetFamily],
+                        url: @escaping (FitSummary?, WidgetFamily) -> String,
+                        @ViewBuilder _ view: @escaping (FitEntry) -> V) -> some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: FitProvider()) { e in
-        FitFrame(content: view(e)).widgetURL(fitURL(url))
+        FitFrame(s: e.s, url: url, content: view(e))
     }
     .configurationDisplayName(name)
     .description(desc)
     .supportedFamilies(fams)
 }
 
+let fitLockFamilies: [WidgetFamily] = [.accessoryCircular, .accessoryRectangular, .accessoryInline]
+
 struct RingsWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitRings", "Rings", "Move, workout, steps and water for today.", [.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline], url: "open:progress") { RingsView(e: $0) }
+        fitConfig("FitRings", "Today", "Move, workout, steps and water for today. The large size adds your week, next workout and food.",
+                  [.systemSmall, .systemMedium, .systemLarge] + fitLockFamilies,
+                  url: { _, _ in "open:today" }) { RingsView(e: $0) }
     }
 }
 
 struct NextWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitNext", "Next workout", "Your next plan day, with a Start button.", [.systemMedium], url: "open:workout") { NextView(e: $0) }
+        fitConfig("FitNext", "Next workout", "Your next plan day, with a Start button.",
+                  [.systemSmall, .systemMedium] + fitLockFamilies,
+                  url: { _, family in family == .systemSmall || family == .accessoryCircular ? "start" : "open:workout" }) { NextView(e: $0) }
+    }
+}
+
+struct ActiveWidget: Widget {
+    var body: some WidgetConfiguration {
+        fitConfig("FitActive", "Workout in progress", "The exercise you are on, sets done and the workout clock, with a Set done button.",
+                  [.systemSmall, .systemMedium] + fitLockFamilies,
+                  url: { s, family in s != nil && s?.active == nil && family == .systemSmall ? "start" : "open:workout" }) { ActiveView(e: $0) }
     }
 }
 
 struct RestWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitRest", "Rest timer", "Counts down your rest between sets.", [.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline], url: "open:workout") { RestView(e: $0) }
+        fitConfig("FitRest", "Rest timer", "Counts down your rest between sets.",
+                  [.systemSmall] + fitLockFamilies,
+                  url: { _, _ in "open:workout" }) { RestView(e: $0) }
     }
 }
 
 struct WaterWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitWater", "Water", "Today's water, with a quick + button.", [.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline], url: "open:water") { WaterView(e: $0) }
+        fitConfig("FitWater", "Water", "Today's water, with a quick + button.",
+                  [.systemSmall] + fitLockFamilies,
+                  url: { _, _ in "open:water" }) { WaterView(e: $0) }
+    }
+}
+
+struct StepsWidget: Widget {
+    var body: some WidgetConfiguration {
+        fitConfig("FitSteps", "Steps", "Today's steps against your goal, with the distance.",
+                  [.systemSmall] + fitLockFamilies,
+                  url: { _, _ in "open:steps" }) { StepsView(e: $0) }
     }
 }
 
 struct StreakWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitStreak", "Streak", "Your streak and this week, Monday to Sunday.", [.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline], url: "open:progress") { StreakView(e: $0) }
+        fitConfig("FitStreak", "Streak", "Your streak and this week, Monday to Sunday.",
+                  [.systemSmall, .systemMedium] + fitLockFamilies,
+                  url: { _, _ in "open:progress" }) { StreakView(e: $0) }
     }
 }
 
 struct WeightWidget: Widget {
     var body: some WidgetConfiguration {
-        fitConfig("FitWeight", "Weight trend", "Your body weight and how it is moving.", [.systemMedium], url: "open:progress") { WeightView(e: $0) }
+        fitConfig("FitWeight", "Weight trend", "Your body weight and how it is moving.",
+                  [.systemSmall, .systemMedium],
+                  url: { _, _ in "open:body" }) { WeightView(e: $0) }
+    }
+}
+
+struct FoodWidget: Widget {
+    var body: some WidgetConfiguration {
+        fitConfig("FitFood", "Calories", "Calories and protein eaten today, and your next meal.",
+                  [.systemSmall, .systemMedium] + fitLockFamilies,
+                  url: { _, _ in "open:diet" }) { FoodView(e: $0) }
+    }
+}
+
+struct LastWidget: Widget {
+    var body: some WidgetConfiguration {
+        fitConfig("FitLast", "Last workout", "Your most recent workout and the personal records of this week.",
+                  [.systemSmall, .systemMedium],
+                  url: { _, _ in "open:progress" }) { LastView(e: $0) }
+    }
+}
+
+struct QuickWidget: Widget {
+    var body: some WidgetConfiguration {
+        fitConfig("FitQuick", "Quick actions", "Start a workout, add water, log your weight or open your diet with one tap.",
+                  [.systemMedium],
+                  url: { _, _ in "open:today" }) { QuickView(e: $0) }
     }
 }
 
@@ -939,15 +1328,27 @@ struct FitWidgets: WidgetBundle {
     var body: some Widget {
         RingsWidget()
         NextWidget()
+        ActiveWidget()
         RestWidget()
         WaterWidget()
-        StreakWidget()
-        WeightWidget()
+        StepsWidget()
+        FitHomeMore().body
         FitMoreWidgets().body
     }
 }
 
-/// second group: the parts that need a newer iOS
+/// second group of home-screen widgets (a bundle body holds a limited number of entries)
+struct FitHomeMore: WidgetBundle {
+    var body: some Widget {
+        StreakWidget()
+        WeightWidget()
+        FoodWidget()
+        LastWidget()
+        QuickWidget()
+    }
+}
+
+/// third group: the parts that need a newer iOS
 struct FitMoreWidgets: WidgetBundle {
     var body: some Widget {
         if #available(iOSApplicationExtension 16.2, *) {
@@ -957,293 +1358,5 @@ struct FitMoreWidgets: WidgetBundle {
             StartWorkoutControl()
             LogWaterControl()
         }
-    }
-}
-
-// ═════════ Live Activities: every timer, on the Lock Screen and in the Dynamic Island ═════════
-// One activity per id ("rest", "workout", "interval"); see docs/NATIVE-CONTRACT.md §1b.
-
-func fitHexColor(_ hex: String) -> Color {
-    var h = hex.trimmingCharacters(in: .whitespaces)
-    if h.hasPrefix("#") { h.removeFirst() }
-    guard h.count == 6, let v = UInt64(h, radix: 16) else { return fitRed }
-    return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
-}
-
-extension View {
-    /// numbers roll smoothly when they change (iOS 17+)
-    @ViewBuilder func fitRolling() -> some View {
-        if #available(iOSApplicationExtension 17.0, *) {
-            self.contentTransition(.numericText())
-        } else {
-            self
-        }
-    }
-}
-
-@available(iOS 16.2, *)
-extension FitTimerAttributes.ContentState {
-    var color: Color { fitHexColor(colorHex) }
-
-    var symbol: String {
-        if paused { return "pause.fill" }
-        if id == "workout" { return "dumbbell.fill" }
-        if id == "interval" { return "bolt.fill" }
-        return "timer"
-    }
-
-    /// emoji + title
-    var heading: String {
-        var t = title
-        if t.isEmpty {
-            t = id == "workout" ? "Workout" : (id == "interval" ? "Interval" : "Rest")
-        }
-        return emoji.isEmpty ? t : emoji + " " + t
-    }
-
-    var status: String {
-        if !subtitle.isEmpty { return subtitle }
-        if paused { return "Paused" }
-        if id == "workout" { return "Workout clock" }
-        if id == "interval" { return "Interval" }
-        return "Rest"
-    }
-
-    var running: Bool { isCountdown || isCountUp }
-}
-
-/// the SF Symbol of a timer; it pulses gently while the timer runs (iOS 17+)
-struct FitTimerGlyph: View {
-    let symbol: String
-    let color: Color
-    let running: Bool
-    var variable = false
-    var body: some View {
-        if #available(iOSApplicationExtension 17.0, *) {
-            if variable {
-                Image(systemName: symbol).symbolEffect(.variableColor, isActive: running).foregroundColor(color)
-            } else {
-                Image(systemName: symbol).symbolEffect(.pulse, isActive: running).foregroundColor(color)
-            }
-        } else {
-            Image(systemName: symbol).foregroundColor(color)
-        }
-    }
-}
-
-/// the time itself: a countdown, a count-up clock, or the frozen text while paused
-@available(iOS 16.2, *)
-struct FitTimerClock: View {
-    let state: FitTimerAttributes.ContentState
-    var body: some View {
-        if state.paused {
-            Text(state.pausedText.isEmpty ? "Paused" : state.pausedText).monospacedDigit()
-        } else if state.mode == "up", let start = state.startedAt {
-            Text(start, style: .timer).monospacedDigit()
-        } else if let end = state.endsAt {
-            FitCountdown(end: end, total: state.total)
-        } else {
-            Text("–")
-        }
-    }
-}
-
-/// a ring in the activity colour: it empties with a countdown, stays full for a clock, empty while paused
-@available(iOS 16.2, *)
-struct FitTimerRing: View {
-    let state: FitTimerAttributes.ContentState
-    var width: CGFloat = 5
-    var glyph: CGFloat = 0
-    var body: some View {
-        ZStack {
-            if state.isCountdown, let end = state.endsAt {
-                ProgressView(timerInterval: end.addingTimeInterval(-Double(max(1, state.total)))...end, countsDown: true) {
-                    EmptyView()
-                } currentValueLabel: {
-                    EmptyView()
-                }
-                .progressViewStyle(.circular)
-                .tint(state.color)
-            } else {
-                FitRingShape(value: state.paused ? 0 : 1, color: state.color, width: width)
-                    .padding(width / 2)
-            }
-            if glyph > 0 {
-                FitTimerGlyph(symbol: state.symbol, color: state.color, running: state.running, variable: state.id == "interval")
-                    .font(.system(size: glyph, weight: .bold))
-            }
-        }
-    }
-}
-
-struct FitTimerKey: View {
-    let text: String
-    let color: Color
-    var body: some View {
-        Text(text)
-            .font(.system(size: 14, weight: .bold))
-            .foregroundColor(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 34)
-            .background(Capsule().fill(color))
-    }
-}
-
-/// rest: −15 / +15 / Skip · workout: Set done / Pause or Resume · interval: Open
-@available(iOS 16.2, *)
-struct FitTimerButtons: View {
-    let state: FitTimerAttributes.ContentState
-    let neutral = Color.white.opacity(0.16)
-    var body: some View {
-        if state.id == "interval" {
-            Link(destination: fitURL("open:workout")) { FitTimerKey(text: "Open", color: neutral) }
-        } else {
-            if #available(iOSApplicationExtension 17.0, *) {
-                if state.id == "workout" {
-                    HStack(spacing: 8) {
-                        Button(intent: FitSetDoneIntent()) { FitTimerKey(text: "Set done ✓", color: fitGreen) }.buttonStyle(.plain)
-                        Button(intent: FitClockToggleIntent()) { FitTimerKey(text: state.paused ? "Resume" : "Pause", color: neutral) }.buttonStyle(.plain)
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        Button(intent: FitRestAdjustIntent(change: "-15")) { FitTimerKey(text: "−15", color: neutral) }.buttonStyle(.plain)
-                        Button(intent: FitRestAdjustIntent(change: "+15")) { FitTimerKey(text: "+15", color: neutral) }.buttonStyle(.plain)
-                        Button(intent: FitRestAdjustIntent(change: "skip")) { FitTimerKey(text: "Skip", color: fitRed) }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@available(iOS 16.2, *)
-struct FitTimerLockView: View {
-    let state: FitTimerAttributes.ContentState
-    let stale: Bool
-
-    /// a countdown that reached zero while the app could not end the activity
-    var over: Bool { stale && state.isCountdown }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                FitTimerRing(state: state, width: 5, glyph: 16)
-                    .frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.heading).font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
-                    Text(over ? "Time is up" : state.status).font(.caption).foregroundColor(fitDim).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if over {
-                    Image(systemName: "checkmark.circle.fill").font(.title).foregroundColor(fitGreen)
-                } else {
-                    FitTimerClock(state: state)
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .fitRolling()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 112, alignment: .trailing)
-                }
-            }
-            if !over {
-                if state.isCountdown, let end = state.endsAt {
-                    FitTimerBar(end: end, total: state.total, color: state.color)
-                }
-                FitTimerButtons(state: state)
-            }
-        }
-        .padding(16)
-        .animation(.easeInOut(duration: 0.35), value: state)
-    }
-}
-
-@available(iOS 16.2, *)
-struct FitTimerLiveActivity: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: FitTimerAttributes.self) { context in
-            FitTimerLockView(state: context.state, stale: context.isStale)
-                .activityBackgroundTint(Color.black.opacity(0.85))
-                .activitySystemActionForegroundColor(Color.white)
-                .widgetURL(fitURL("open:workout"))
-        } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    FitTimerRing(state: context.state, width: 4, glyph: 14)
-                        .frame(width: 38, height: 38)
-                        .animation(.easeInOut(duration: 0.35), value: context.state)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    FitTimerClock(state: context.state)
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundColor(context.state.color)
-                        .fitRolling()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 88, alignment: .trailing)
-                        .animation(.easeInOut(duration: 0.35), value: context.state)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 1) {
-                        Text(context.state.heading).font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
-                        Text(context.state.status).font(.caption2).foregroundColor(fitDim).lineLimit(1)
-                    }
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    FitTimerButtons(state: context.state)
-                        .padding(.top, 4)
-                }
-            } compactLeading: {
-                FitTimerGlyph(symbol: context.state.symbol, color: context.state.color, running: context.state.running, variable: context.state.id == "interval")
-            } compactTrailing: {
-                FitTimerClock(state: context.state)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundColor(context.state.color)
-                    .fitRolling()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: context.state.mode == "up" ? 56 : 46)
-            } minimal: {
-                if context.state.isCountdown {
-                    FitTimerRing(state: context.state, width: 3, glyph: 0)
-                } else {
-                    FitTimerGlyph(symbol: context.state.symbol, color: context.state.color, running: context.state.running)
-                }
-            }
-            .widgetURL(fitURL("open:workout"))
-            .keylineTint(context.state.color)
-        }
-    }
-}
-
-// ═════════ Control Center & Lock Screen buttons (iOS 18) ═════════
-
-@available(iOS 18.0, *)
-struct StartWorkoutControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "FitStartControl") {
-            ControlWidgetButton(action: FitStartIntent()) {
-                Label("Start workout", systemImage: "dumbbell.fill")
-            }
-        }
-        .displayName("Start workout")
-        .description("Opens Fit Note and starts your next workout.")
-    }
-}
-
-@available(iOS 18.0, *)
-struct LogWaterControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "FitWaterControl") {
-            ControlWidgetButton(action: FitWaterIntent(ml: FitShared.glassMl)) {
-                Label("Log water", systemImage: "drop.fill")
-            }
-        }
-        .displayName("Log water")
-        .description("One tap adds a glass of water.")
     }
 }

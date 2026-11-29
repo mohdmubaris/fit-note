@@ -2,6 +2,8 @@ package com.fitnote.app.widget;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.Calendar;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -20,11 +22,14 @@ public final class FitStore {
     private static final String KEY_REST_ENDS = "rest_endsAt";
     private static final String KEY_REST_TOTAL = "rest_total";
     private static final String KEY_REST_TITLE = "rest_title";
+    private static final String KEY_WATER_GRACE = "water_grace_ml";
+    private static final String KEY_WATER_GRACE_AT = "water_grace_at";
+    private static final long WATER_GRACE_MS = 60000L;
     private static final int MAX_QUEUE = 100;
 
     /** the only action strings native accepts (contract §3) */
     private static final Pattern ACTION = Pattern.compile(
-        "^(start|set:done|water:\\d{1,5}|weight:\\d{1,3}(\\.\\d{1,2})?|rest:(\\+15|-15|skip)|clock:toggle|open:(workout|water|progress))$");
+        "^(start|set:done|water:\\d{1,5}|weight:\\d{1,3}(\\.\\d{1,2})?|rest:(\\+15|-15|skip)|clock:toggle|open:(workout|water|progress|diet|body|today|steps))$");
 
     public static boolean isValidAction(String a) {
         return a != null && ACTION.matcher(a).matches();
@@ -142,15 +147,19 @@ public final class FitStore {
     public static synchronized JSONArray takeActions(Context c) {
         JSONArray a = readQueue(c);
         try {
-            prefs(c).edit().putString(KEY_ACTIONS, "[]").commit();
+            // water handed over now stays on the widgets until the app's next summary includes it
+            int water = waterIn(a);
+            SharedPreferences.Editor e = prefs(c).edit().putString(KEY_ACTIONS, "[]");
+            if (water > 0) {
+                e.putInt(KEY_WATER_GRACE, graceWaterMl(c) + water).putLong(KEY_WATER_GRACE_AT, System.currentTimeMillis());
+            }
+            e.commit();
         } catch (Exception ignored) {}
         return a;
     }
 
-    /** water tapped on a widget / tile that the web app has not picked up yet */
-    public static synchronized int pendingWaterMl(Context c) {
+    private static int waterIn(JSONArray a) {
         int total = 0;
-        JSONArray a = readQueue(c);
         for (int i = 0; i < a.length(); i++) {
             String s = a.optString(i, "");
             if (s.startsWith("water:")) {
@@ -160,6 +169,86 @@ public final class FitStore {
             }
         }
         return total;
+    }
+
+    /** water the app took from the queue a moment ago and has not yet reported back in a summary */
+    private static int graceWaterMl(Context c) {
+        try {
+            SharedPreferences p = prefs(c);
+            long at = p.getLong(KEY_WATER_GRACE_AT, 0L);
+            long age = System.currentTimeMillis() - at;
+            if (age < 0 || age > WATER_GRACE_MS) return 0;
+            return Math.max(0, p.getInt(KEY_WATER_GRACE, 0));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** the app pushed a fresh summary: it already contains everything it took from the queue */
+    public static void clearWaterGrace(Context c) {
+        try {
+            SharedPreferences p = prefs(c);
+            if (p.contains(KEY_WATER_GRACE) || p.contains(KEY_WATER_GRACE_AT)) {
+                p.edit().remove(KEY_WATER_GRACE).remove(KEY_WATER_GRACE_AT).commit();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** water tapped on a widget / tile that the app's summary does not show yet */
+    public static synchronized int pendingWaterMl(Context c) {
+        return waterIn(readQueue(c)) + graceWaterMl(c);
+    }
+
+    /** "Set done" was tapped outside the app: count it on the stored summary straight away */
+    public static synchronized void bumpSetDone(Context c) {
+        try {
+            if (!hasSummary(c)) return;
+            JSONObject s = summary(c);
+            JSONObject a = obj(s, "active");
+            if (a == null) return;
+            int done = (int) Math.max(0, Math.round(num(a, "setsDone", 0)));
+            int total = (int) Math.max(0, Math.round(num(a, "setsTotal", 0)));
+            if (total > 0 && done >= total) return;
+            a.put("setsDone", done + 1);
+            s.put("active", a);
+            saveSummary(c, s.toString());
+        } catch (Exception ignored) {}
+    }
+
+    // ───────── today ─────────
+    /** local date as the web app writes it: yyyy-MM-dd */
+    public static String todayKey() {
+        Calendar k = Calendar.getInstance();
+        return String.format(Locale.US, "%04d-%02d-%02d", k.get(Calendar.YEAR), k.get(Calendar.MONTH) + 1, k.get(Calendar.DAY_OF_MONTH));
+    }
+
+    /** true when the summary was written on an earlier day (its "today" numbers are yesterday's) */
+    public static boolean isStale(JSONObject summary) {
+        String d = str(summary, "date", "");
+        return !d.isEmpty() && !d.equals(todayKey());
+    }
+
+    /** Monday (local midnight) of the week a yyyy-MM-dd date falls in; 0 when unreadable */
+    static long mondayOf(String date) {
+        try {
+            String[] p = date.split("-");
+            Calendar k = Calendar.getInstance();
+            k.clear();
+            k.set(Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, Integer.parseInt(p[2]), 12, 0, 0);
+            int back = (k.get(Calendar.DAY_OF_WEEK) + 5) % 7; // Monday = 0
+            k.add(Calendar.DAY_OF_MONTH, -back);
+            return k.get(Calendar.YEAR) * 1000L + k.get(Calendar.DAY_OF_YEAR);
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /** true when the summary was written in an earlier week (its week dots are last week's) */
+    public static boolean isOldWeek(JSONObject summary) {
+        String d = str(summary, "date", "");
+        if (d.isEmpty()) return false;
+        long then = mondayOf(d);
+        return then != 0L && then != mondayOf(todayKey());
     }
 
     // ───────── rest timer ─────────
@@ -194,6 +283,27 @@ public final class FitStore {
                 saveSummary(c, s.toString());
             }
         } catch (Exception ignored) {}
+    }
+
+    private static final String KEY_REST_OVER_AT = "rest_over_at";
+
+    /** remembers that a rest just ran out by itself (or forgets it), for the "Rest over" state */
+    public static void setRestOver(Context c, boolean over) {
+        try {
+            if (over) prefs(c).edit().putLong(KEY_REST_OVER_AT, System.currentTimeMillis()).commit();
+            else if (prefs(c).contains(KEY_REST_OVER_AT)) prefs(c).edit().remove(KEY_REST_OVER_AT).commit();
+        } catch (Exception ignored) {}
+    }
+
+    /** true for one minute after a rest ran out by itself */
+    public static boolean restOverRecently(Context c) {
+        try {
+            long at = prefs(c).getLong(KEY_REST_OVER_AT, 0L);
+            long age = System.currentTimeMillis() - at;
+            return at > 0 && age >= 0 && age < 60000L;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** end of the running rest in epoch ms, or 0 when no rest is running */

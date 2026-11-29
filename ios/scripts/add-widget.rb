@@ -47,15 +47,23 @@ version = app.build_configurations.first.build_settings['MARKETING_VERSION'] || 
 build = app.build_configurations.first.build_settings['CURRENT_PROJECT_VERSION'] || '1'
 ext = project.new_target(:app_extension, 'FitWidget', :ios, '16.0', nil, :swift)
 group = project.main_group.new_group('FitWidget', 'FitWidget')
-widget_ref = group.new_reference('FitWidget.swift')
+# every Swift file in ios/App/FitWidget belongs to the extension (FitWidget.swift, FitModel.swift, FitLive.swift, ...)
+widget_names = Dir.glob(File.expand_path('../App/FitWidget/*.swift', __dir__)).map { |path| File.basename(path) }.sort
+%w[FitWidget.swift FitShared.swift].each do |name|
+  abort("ios/App/FitWidget/#{name} not found") unless widget_names.include?(name)
+end
+widget_refs = widget_names.map { |name| group.new_reference(name) }
+ext.add_file_references(widget_refs)
 # App Group lookup, action queue, Live Activity attributes and the button intents: used by both targets
-shared_ref = group.new_reference('FitShared.swift')
-ext.add_file_references([widget_ref, shared_ref])
+shared_ref = widget_refs[widget_names.index('FitShared.swift')]
 app.source_build_phase.add_file_reference(shared_ref)
 group.new_reference('Info.plist')
 group.new_reference('FitWidget.entitlements')
 ext.add_system_framework('WidgetKit')
 ext.add_system_framework('SwiftUI')
+# widget buttons and Control Center buttons are App Intents: linking the framework by name makes sure
+# Xcode writes their metadata into the extension
+ext.add_system_framework('AppIntents')
 ext.build_configurations.each do |c|
   s = c.build_settings
   s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.fitnote.app.FitWidget'
@@ -80,3 +88,4 @@ embed.add_file_reference(ext.product_reference, true).settings = { 'ATTRIBUTES' 
 
 project.save
 puts "Added FitWidget extension (v#{version} build #{build}, HealthKit capability: #{healthkit ? 'on' : 'off'})"
+puts "Widget sources: #{widget_names.join(', ')}"

@@ -15,6 +15,8 @@ public class FitActionReceiver extends BroadcastReceiver {
     public static final String ACTION = "com.fitnote.app.widget.FIT_ACTION";
     /** internal: the rest timer reached zero → tidy up the notification and widgets */
     static final String REST_END = "internal:restEnd";
+    /** internal: just redraw the widgets (sent shortly after midnight, when "today" starts again) */
+    static final String REFRESH = "internal:refresh";
 
     @Override
     public void onReceive(Context c, Intent i) {
@@ -31,9 +33,15 @@ public class FitActionReceiver extends BroadcastReceiver {
             TimerNotifier.onRestEnd(c);
             return;
         }
+        if (REFRESH.equals(action)) {
+            FitWidgetProviders.refreshAll(c);
+            return;
+        }
         if (!FitStore.isValidAction(action)) return;
         if (action.startsWith("rest:")) TimerNotifier.adjustRest(c, action);
         if ("clock:toggle".equals(action)) TimerNotifier.toggleClock(c);
+        // the widget moves at once; the app's next summary replaces this guess
+        if ("set:done".equals(action)) FitStore.bumpSetDone(c);
         FitWidgetsPlugin.dispatch(c, action);
         if (action.startsWith("water:")) {
             try {

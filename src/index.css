@@ -610,6 +610,37 @@ html.bubble, html.bubble body { background: transparent !important; }
 .demo-tag { position: absolute; left: 10px; top: 10px; height: 24px; padding: 0 9px; border-radius: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; font: 800 11px/24px var(--font); text-transform: uppercase; letter-spacing: 0.05em; }
 .demo-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, 0.12); }
 .demo-bar i { display: block; height: 100%; background: var(--accent); }
+/* drawn figure animation */
+.demo.fig { background: var(--card-2); --fg-gear: color-mix(in srgb, var(--text) 30%, var(--card-2)); --fg-far: color-mix(in srgb, var(--text) 48%, var(--card-2)); }
+.demo.fig:not(.sm) { aspect-ratio: 200 / 178; }
+.demo.fig svg { position: absolute; left: 0; top: 0; width: 100%; height: auto; aspect-ratio: 4 / 3; display: block; overflow: hidden; }
+.fig line, .fig path, .fig rect, .fig circle { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
+.fg-ground { stroke: var(--sep); stroke-width: 1.5; }
+.fg-limb { stroke: var(--text); stroke-width: 7; }
+.fg-foot { stroke: var(--text); stroke-width: 5; }
+.fg-torso { stroke: var(--text); stroke-width: 10; }
+.fig .fg-head { fill: var(--text); stroke: none; }
+.fg-limb.far, .fg-foot.far { stroke: var(--fg-far); }
+.fg-limb.hot, .fg-torso.hot { stroke: var(--accent); }
+.fg-limb.warm, .fg-torso.warm { stroke: color-mix(in srgb, var(--accent) 45%, var(--text)); }
+.fg-limb.far.hot { stroke: color-mix(in srgb, var(--accent) 55%, var(--card-2)); }
+.fg-limb.far.warm { stroke: var(--fg-far); }
+.fg-pad { stroke: var(--fg-gear); stroke-width: 6; }
+.fg-thin { stroke: var(--fg-gear); stroke-width: 2.5; }
+.fig .fg-box { fill: var(--fg-gear); stroke: none; }
+.fg-ring { stroke: var(--fg-gear); stroke-width: 3; }
+.fig .fg-dot { fill: var(--text-2); stroke: none; }
+.fig .fg-weight { fill: var(--card-2); stroke: var(--text-2); stroke-width: 3; }
+.fg-steel { stroke: var(--text-2); stroke-width: 2.5; }
+.fg-plate { stroke: var(--text-2); stroke-width: 4; }
+.fg-cable { stroke: var(--text-2); stroke-width: 1.5; }
+.fg-band { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 1 4; }
+.fig .fg-water { fill: var(--teal); stroke: none; opacity: 0.16; }
+.fg-wave { stroke: var(--teal); stroke-width: 2; }
+.fig-cue { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 15%; display: grid; place-items: center; text-align: center; font: 700 13.5px/1.2 var(--font); color: var(--text); text-wrap: balance; pointer-events: none; }
+.demo.fig .demo-bar { background: var(--sep); }
+.demo.fig .demo-bar i { transition: none; }
+.demo-switch { margin: 0 0 10px; }
 .demo-pause { position: absolute; inset: 0; display: grid; place-items: center; font-size: 44px; color: #fff; background: rgba(0, 0, 0, 0.28); }
 .howto { margin: 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }
 .howto li::marker { color: var(--accent); font-weight: 800; }

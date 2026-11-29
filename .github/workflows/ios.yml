@@ -74,6 +74,37 @@ jobs:
           cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" out/Payload/
           echo "Widgets inside the app:"; test -d out/Payload/App.app/PlugIns/FitWidget.appex || { echo "::error::FitWidget.appex is missing from the app"; exit 1; }
           ls out/Payload/App.app/PlugIns
+          test -d out/Payload/App.app/PlugIns/FitWidget.appex/Metadata.appintents || echo "::warning::No App Intents metadata in the widget extension: widget buttons may only open the app."
+
+      # The build above is unsigned, so the app and its widgets carry no entitlements at all, and a
+      # sideloading tool cannot see that they share an App Group ("group.com.fitnote.app"). Without that
+      # shared group the widgets never receive the app's data. An ad-hoc signature (no certificate, no
+      # Apple account) stores just that entitlement in both; Sideloadly replaces the signature with yours.
+      # If anything here fails, the plain unsigned app is packaged exactly as before.
+      - name: Mark the shared App Group (ad-hoc signature)
+        run: |
+          APP=out/Payload/App.app
+          ENT=ios/App/FitWidget/FitWidget.entitlements
+          mark() {
+            for item in "$APP"/Frameworks/*.framework "$APP"/Frameworks/*.dylib; do
+              [ -e "$item" ] || continue
+              codesign --force --sign - --timestamp=none "$item" || return 1
+            done
+            codesign --force --sign - --timestamp=none --entitlements "$ENT" "$APP/PlugIns/FitWidget.appex" || return 1
+            codesign --force --sign - --timestamp=none --entitlements "$ENT" "$APP" || return 1
+            codesign --verify --strict "$APP" || return 1
+          }
+          if mark; then
+            echo "App Group entitlement stored in the app and the widget extension:"
+            codesign -d --entitlements - "$APP/PlugIns/FitWidget.appex" 2>/dev/null | grep -A3 application-groups || true
+          else
+            echo "::warning::Ad-hoc signing failed: packaging the plain unsigned app (widgets may not receive the app's data)."
+            rm -rf "$APP"
+            cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" out/Payload/
+          fi
+
+      - name: Zip the .ipa
+        run: |
           cd out && zip -qry FitNote-unsigned.ipa Payload && rm -rf Payload && ls -la
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
