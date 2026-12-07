@@ -5,12 +5,12 @@ Regenerate them with `npm run dev`, then `npx electron dev/screenshots.cjs`.
 
 ## App information
 - **Name (30):** Fit Note: Gym & Workout Log
-- **Subtitle (30):** Track lifts, plans and progress
-- **Bundle ID:** com.fitnote.app
+- **Subtitle (30):** Track lifts, plans & progress
+- **Bundle ID:** com.fitnoteapp.app
 - **SKU:** fitnote-ios-1
 - **Primary category:** Health & Fitness
 - **Secondary category:** Lifestyle
-- **Content rights:** Does not contain, show or access third-party content *(the exercise photos are free-licence images bundled in the app)*
+- **Content rights:** Yes, contains third-party content and has the rights *(free-licence exercise photos bundled in the app)*
 - **Age rating:** 4+ (no objectionable content). *Medical/Treatment Information: None. Unrestricted web access: No.*
 - **Price:** Free, all countries
 
@@ -49,7 +49,7 @@ YOUR DATA
 
 Fit Note is not medical advice. Talk to your doctor before starting a new training program.
 
-**Keywords (100):** gym,workout,tracker,log,weightlifting,strength,fitness,exercise,planner,bodybuilding,sets,reps,progress
+**Keywords (100):** tracker,log,weightlifting,strength,fitness,exercise,planner,bodybuilding,sets,reps,progress *(gym and workout are already in the name)*
 
 **Support URL:** https://fit-note-app.web.app/support
 **Marketing URL:** https://fit-note-app.web.app
@@ -62,7 +62,7 @@ Fit Note is not medical advice. Talk to your doctor before starting a new traini
 - **Sign-in required:** Yes. The reviewer uses **Sign in with Apple** with their own Apple ID (owner decision: no demo account).
 - **Notes:**
   Fit Note is a workout and gym log. An account is required so a person's training history is kept safe and synced across their devices.
-  Sign in with Apple, Google, or the demo email account. To delete an account: More → Account & sync → Delete account.
+  Sign in with Apple or Google. To delete an account: More → Account & sync → Delete account.
   Apple Health is optional (More → Health). It reads steps, active energy, body weight and resting heart rate to fill the daily rings, and writes finished workouts. Health data is never used for advertising.
   Widgets: add "Fit Note" from the Home Screen or Lock Screen widget gallery. Starting a workout shows a Live Activity with the rest timer.
 
