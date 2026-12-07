@@ -14,6 +14,15 @@ name: iOS App Store upload
 
 on:
   workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build and upload the app'
+        type: boolean
+        default: true
+      listing:
+        description: 'Upload the listing (text, screenshots, URLs, categories) from fastlane/metadata'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -24,6 +33,7 @@ concurrency:
 
 jobs:
   upload:
+    if: inputs.build
     runs-on: xcode-27
     timeout-minutes: 60
     environment: app-store
@@ -128,3 +138,33 @@ jobs:
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  # The App Store page: text and URLs from fastlane/metadata, screenshots from design/appstore.
+  # Never submits for review (fastlane/Deliverfile: submit_for_review false).
+  listing:
+    if: inputs.listing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: app-store
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install fastlane
+        run: sudo gem install fastlane --no-document -v '~> 2.228'
+
+      - name: Upload the listing
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p fastlane/screenshots/en-US
+          cp design/appstore/*.png fastlane/screenshots/en-US/
+          node -e 'const fs=require("fs");fs.writeFileSync(process.env.RUNNER_TEMP+"/asc.json",JSON.stringify({key_id:process.env.ASC_KEY_ID,issuer_id:process.env.ASC_ISSUER_ID,key:process.env.ASC_KEY_P8,in_house:false}))'
+          version=$(node -p "require('./package.json').version")
+          fastlane deliver --api_key_path "$RUNNER_TEMP/asc.json" --app_version "$version" --platform ios
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.json"

@@ -1,0 +1,8 @@
+Fit Note is a workout and gym log. An account is required so a person's training history is kept safe and synced across their devices.
+
+How to sign in: tap "Continue with Apple" on the first screen and use any Apple ID. (Google and email + password sign-in work too.)
+Delete an account: More > Account & sync > Delete account. This deletes the account and its synced data and revokes the Sign in with Apple token.
+
+Apple Health is optional (More > Health). It reads steps, active energy, body weight and resting heart rate to fill the daily rings, and writes finished workouts. Health data is never used for advertising or shared.
+
+Widgets: add "Fit Note" from the Home Screen or Lock Screen widget gallery. A started workout shows a Live Activity with the rest timer.

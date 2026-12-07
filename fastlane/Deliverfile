@@ -1,0 +1,14 @@
+# App Store listing for Fit Note (text in fastlane/metadata, screenshots in design/appstore).
+# Uploaded by .github/workflows/ios-appstore.yml with the App Store Connect API key. Never submits for review:
+# submitting is done by hand after the owner says yes.
+app_identifier "com.fitnoteapp.app"
+metadata_path "./fastlane/metadata"
+screenshots_path "./fastlane/screenshots"
+skip_binary_upload true
+skip_app_version_update false
+overwrite_screenshots true
+submit_for_review false
+automatic_release false
+force true
+precheck_include_in_app_purchases false
+run_precheck_before_submit false

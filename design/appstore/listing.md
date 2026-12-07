@@ -59,8 +59,7 @@ Fit Note is not medical advice. Talk to your doctor before starting a new traini
 **What's new:** First release.
 
 ## App Review information
-- **Sign-in required:** Yes. The reviewer can use **Sign in with Apple** with their own Apple ID, or the demo account below.
-- **Demo account:** email and password: *(filled in on App Store Connect only, never in this repository)*
+- **Sign-in required:** Yes. The reviewer uses **Sign in with Apple** with their own Apple ID (owner decision: no demo account).
 - **Notes:**
   Fit Note is a workout and gym log. An account is required so a person's training history is kept safe and synced across their devices.
   Sign in with Apple, Google, or the demo email account. To delete an account: More → Account & sync → Delete account.
