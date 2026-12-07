@@ -1,0 +1,49 @@
+# Automated security checks on every push / pull request + weekly.
+#  1. Secret scanning (Gitleaks)   2. SAST (Semgrep)   3. Dependency audit (npm audit)
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks (blocks committed keys and tokens)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # exported_activity is excluded on the owner's decision: the launcher screen and the
+      # Health Connect permission screens must be launchable by the system to work at all.
+      # When adding a new exported activity, review it by hand — this scan will not flag it.
+      - name: Semgrep (OWASP Top 10, secrets, JS/TS, React, Java, Swift)
+        run: semgrep scan --error --config p/owasp-top-ten --config p/javascript --config p/typescript --config p/react --config p/secrets --exclude node_modules --exclude dist --exclude release --exclude-rule java.android.security.exported_activity.exported_activity
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: npm audit (shipped packages must have no high/critical issues)
+        run: npm audit --omit=dev --audit-level=high

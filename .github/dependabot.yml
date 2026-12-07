@@ -1,0 +1,18 @@
+# Weekly dependency updates (security fixes arrive as pull requests).
+# cooldown: wait 7 days after a version is published before proposing it, so a
+# freshly published bad or malicious release is not pulled in straight away.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }

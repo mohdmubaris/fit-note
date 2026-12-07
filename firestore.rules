@@ -1,0 +1,263 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fit Note security rules (deny by default: anything not listed here is blocked)
+//
+// What is stored online:
+//
+//   users/{uid}/sync/meta     which upload is current (revision, number of chunks)
+//   users/{uid}/sync/c0 … c11 the person's synced copy, encrypted and cut into chunks
+//   users/{uid}/sync/key      the account's encryption key
+//   profiles/{uid}            name, e-mail, platform and a few totals (for the app owner's admin panel)
+//   templates/{id}            plans people chose to share with everyone who is signed in
+//   templates/{id}/uses/{uid} "this person used that template" (so a use is counted once)
+//
+// • The synced copy is written only by its owner. It can be read by its owner and by the ADMIN.
+// • The ADMIN is one account, named in isAdmin() below (the only place). The admin can read
+//   everything (profiles, shared templates, and every person's synced copy including its key),
+//   can feature or delete shared templates and delete profile documents, and can never write
+//   into anyone's synced data.
+// • E-mail + password accounts must confirm their address first; Google / Apple are confirmed already.
+// • Every field is checked (names, types, sizes), so the database can't be used to store anything else.
+// • Nothing is public: every read needs a signed-in, confirmed account.
+//
+// Tests: tests-rules/firestore.rules.test.ts  (npm run test:rules)
+// ─────────────────────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    // confirmed e-mail, or a sign-in that Google / Apple already confirmed (anonymous or custom sign-ins never qualify)
+    function verifiedOrSocial() {
+      return request.auth.token.get('email_verified', false) == true
+        || request.auth.token.firebase.get('sign_in_provider', '') in ['google.com', 'apple.com'];
+    }
+    function canSync(uid) { return isSelf(uid) && verifiedOrSocial(); }
+
+    // THE ADMIN (the app owner), named by the SHA-256 of their e-mail address (lower-case hex) so the
+    // address itself is not written in this public file. To change who it is:
+    //   node -e "console.log(require('crypto').createHash('sha256').update('you@example.com').digest('hex'))"
+    // put the result in ADMIN_SHA256 below and deploy the rules.
+    // The address must be confirmed: Google sign-in always is; an e-mail + password account is only
+    // after its owner opened the confirmation link, so nobody can claim the address without the inbox.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '') != ''
+        && hashing.sha256(request.auth.token.get('email', '').toUtf8()).toHexString().lower()
+             == '1c5ac0f693945b019fcdaaf4cafe07d02abd9cef5b4c3d3986d7ea759ce9d330' // ADMIN_SHA256
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    // signed in with a confirmed address: may read and share templates
+    function canShare() { return signedIn() && verifiedOrSocial(); }
+
+    function isText(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function isCount(v) { return v is int && v >= 0 && v <= 100000000; }
+    function isAmount(v, max) { return v is number && v >= 0 && v <= max; }
+
+    function metaPath(uid) { return /databases/$(database)/documents/users/$(uid)/sync/meta; }
+    // id of one upload: 24 hex characters, the same on the meta document and on each of its chunks
+    function uploadId(v) { return v is string && v.matches('^[a-f0-9]{24}$'); }
+
+    function validMeta(d) {
+      return d.keys().hasOnly(['v', 'rev', 'id', 'chunks', 'size', 'at'])
+        && d.keys().hasAll(['v', 'rev', 'id', 'chunks', 'size', 'at'])
+        && d.v == 1
+        && d.rev is int && d.rev >= 1
+        && uploadId(d.id)
+        && d.chunks is int && d.chunks >= 1 && d.chunks <= 12
+        && d.size is int && d.size >= 0 && d.size <= 8400000
+        && d.at == request.time;
+    }
+    function validChunk(d) {
+      return d.keys().hasOnly(['rev', 'id', 'd'])
+        && d.keys().hasAll(['rev', 'id', 'd'])
+        && d.rev is int && d.rev >= 1
+        && uploadId(d.id)
+        && d.d is string && d.d.size() <= 700000;
+    }
+    // the meta document as it will be after this write (one lookup per chunk)
+    function belongsToUpload(uid, d) {
+      let m = getAfter(metaPath(uid)).data;
+      return m.id == d.id && m.rev == d.rev;
+    }
+    function validKey(d) {
+      return d.keys().hasOnly(['k', 'at'])
+        && d.keys().hasAll(['k', 'at'])
+        && d.k is string && d.k.matches('^[A-Za-z0-9+/]{43}=$')
+        && d.at == request.time;
+    }
+
+    match /users/{uid}/sync/meta {
+      allow get: if canSync(uid);
+      // the first upload is revision 1; every later one is exactly one higher than the copy it replaces,
+      // so an app that didn't see the latest upload can never overwrite it
+      allow create: if canSync(uid) && validMeta(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if canSync(uid) && validMeta(request.resource.data) && request.resource.data.rev == resource.data.rev + 1;
+      // deleting needs no confirmed e-mail: anyone may erase their own data
+      allow delete: if isSelf(uid);
+    }
+
+    match /users/{uid}/sync/key {
+      allow get: if canSync(uid);
+      allow create: if canSync(uid) && validKey(request.resource.data);
+      // the key never changes (changing it would lock the other devices out); erase and start again instead
+      allow update: if false;
+      allow delete: if isSelf(uid);
+    }
+
+    match /users/{uid}/sync/{chunk} {
+      allow get: if canSync(uid) && chunk.matches('^c([0-9]|1[01])$');
+      // a chunk is only accepted together with the meta document of the same upload (same write)
+      allow create, update: if canSync(uid) && chunk.matches('^c([0-9]|1[01])$')
+        && validChunk(request.resource.data)
+        && belongsToUpload(uid, request.resource.data);
+      allow delete: if isSelf(uid) && chunk.matches('^c([0-9]|1[01])$');
+    }
+
+    // The admin may read (get + list) everything under users/{uid}: the key, meta and chunks.
+    // Read only: there is no admin write to anyone's synced data anywhere in this file.
+    match /users/{uid}/{document=**} {
+      allow read: if isAdmin();
+    }
+
+    // ───────── profiles/{uid}: who the account is + a few totals (owner writes, admin reads) ─────────
+    function validBest(b) {
+      return b is map
+        && b.keys().hasOnly(['exercise', 'oneRmKg'])
+        && b.keys().hasAll(['exercise', 'oneRmKg'])
+        && isText(b.exercise, 1, 80)
+        && isAmount(b.oneRmKg, 100000);
+    }
+    // rules have no loops: at most 5 entries, each one checked by position
+    function validBestList(l) {
+      return l is list && l.size() <= 5
+        && (l.size() < 1 || validBest(l[0]))
+        && (l.size() < 2 || validBest(l[1]))
+        && (l.size() < 3 || validBest(l[2]))
+        && (l.size() < 4 || validBest(l[3]))
+        && (l.size() < 5 || validBest(l[4]));
+    }
+    function validStats(s) {
+      return s is map
+        && s.keys().hasOnly(['workouts', 'sets', 'volumeKg', 'prs', 'plans', 'customPlans', 'longestStreak', 'currentStreak', 'lastWorkoutAt', 'best', 'bodyWeightKg'])
+        && s.keys().hasAll(['workouts', 'sets', 'volumeKg', 'prs', 'plans', 'customPlans', 'longestStreak', 'currentStreak', 'lastWorkoutAt', 'best'])
+        && isCount(s.workouts) && isCount(s.sets) && isCount(s.prs)
+        && isCount(s.plans) && isCount(s.customPlans)
+        && isCount(s.longestStreak) && isCount(s.currentStreak)
+        && isAmount(s.volumeKg, 1000000000000)
+        && s.lastWorkoutAt is int && s.lastWorkoutAt >= 0
+        && validBestList(s.best)
+        && (!('bodyWeightKg' in s) || isAmount(s.bodyWeightKg, 1000));
+    }
+    function validProfile(uid, d) {
+      return d.keys().hasOnly(['uid', 'email', 'name', 'createdAt', 'lastSeen', 'platform', 'appVersion', 'stats'])
+        && d.keys().hasAll(['uid', 'email', 'name', 'createdAt', 'lastSeen', 'platform', 'appVersion', 'stats'])
+        && d.uid == uid
+        // the address of the signed-in account or nothing: nobody can show the admin a made-up one
+        && isText(d.email, 0, 254) && (d.email == '' || d.email == request.auth.token.get('email', ''))
+        && isText(d.name, 0, 80)
+        // when the account was made (ms): a real, past time (one day of slack for wrong clocks)
+        && d.createdAt is int && d.createdAt > 1600000000000 && d.createdAt <= request.time.toMillis() + 86400000
+        && d.lastSeen == request.time
+        && d.platform in ['ios', 'android', 'web', 'desktop']
+        && isText(d.appVersion, 0, 20)
+        && validStats(d.stats);
+    }
+
+    match /profiles/{uid} {
+      allow get: if isSelf(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if canSync(uid) && validProfile(uid, request.resource.data);
+      // the join date never changes, and (rate limit) at most one write every 5 minutes
+      allow update: if canSync(uid) && validProfile(uid, request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.time >= resource.data.lastSeen + duration.value(5, 'm');
+      // anyone may erase their own profile; the admin may remove any
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    // ───────── templates/{id}: plans shared with everyone who is signed in ─────────
+    // Limit without a server: the id is "<uid>_<slot>" with slot 0…19, so one account can never
+    // have more than 20 shared plans.
+    function templateId(id) {
+      let parts = id.split('_');
+      return parts.size() == 2 && parts[0] == request.auth.uid && parts[1].matches('^([0-9]|1[0-9])$');
+    }
+    function templatePath(id) { return /databases/$(database)/documents/templates/$(id); }
+    function usePath(id) { return /databases/$(database)/documents/templates/$(id)/uses/$(request.auth.uid); }
+    // The list sizes are checked here. The single exercises inside `items` are not (7 × 15 of them
+    // would be too many checks for one request); the apps check them when they read a template.
+    function validDay(d) {
+      return d is map
+        && d.keys().hasOnly(['name', 'items'])
+        && d.keys().hasAll(['name', 'items'])
+        && isText(d.name, 0, 40)
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 15;
+    }
+    function validDays(l) {
+      return l is list && l.size() >= 1 && l.size() <= 7
+        && validDay(l[0])
+        && (l.size() < 2 || validDay(l[1]))
+        && (l.size() < 3 || validDay(l[2]))
+        && (l.size() < 4 || validDay(l[3]))
+        && (l.size() < 5 || validDay(l[4]))
+        && (l.size() < 6 || validDay(l[5]))
+        && (l.size() < 7 || validDay(l[6]));
+    }
+    function validTemplate(id, d) {
+      return d.keys().hasOnly(['id', 'ownerUid', 'ownerName', 'name', 'emoji', 'days', 'createdAt', 'updatedAt', 'featured', 'uses'])
+        && d.keys().hasAll(['id', 'ownerUid', 'ownerName', 'name', 'emoji', 'days', 'createdAt', 'updatedAt', 'featured', 'uses'])
+        && d.id == id
+        && d.ownerUid == request.auth.uid
+        && isText(d.ownerName, 1, 60)
+        && isText(d.name, 1, 50)
+        && isText(d.emoji, 0, 32)
+        && validDays(d.days)
+        && d.updatedAt == request.time
+        && d.featured is bool
+        && d.uses is int && d.uses >= 0;
+    }
+    function onlyChanges(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    match /templates/{id} {
+      allow get: if canShare() || isAdmin();
+      // lists are capped so nobody can download the whole collection in one go (the admin can)
+      allow list: if isAdmin() || (canShare() && request.query.limit <= 100);
+      allow create: if canShare() && templateId(id) && validTemplate(id, request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.featured == false
+        && request.resource.data.uses == 0;
+      allow update: if
+        // the owner edits the content, never `featured`, `uses`, the owner or the creation time
+        (canShare() && resource.data.ownerUid == request.auth.uid
+          && validTemplate(id, request.resource.data)
+          && onlyChanges(['ownerName', 'name', 'emoji', 'days', 'updatedAt']))
+        // the admin features / unfeatures, nothing else
+        || (isAdmin() && onlyChanges(['featured']) && request.resource.data.featured is bool)
+        // anyone signed in counts one use: +1, once per person (their marker is created in the same write)
+        || (canShare() && onlyChanges(['uses'])
+          && request.resource.data.uses == resource.data.uses + 1
+          && !exists(usePath(id)) && existsAfter(usePath(id)));
+      allow delete: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+
+      match /uses/{uid} {
+        allow get: if isSelf(uid) || isAdmin();
+        allow list: if isAdmin();
+        // only together with the +1 on the template (same write), and never a second time
+        allow create: if canShare() && isSelf(uid)
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.keys().hasAll(['at'])
+          && request.resource.data.at == request.time
+          && getAfter(templatePath(id)).data.uses == get(templatePath(id)).data.uses + 1;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Everything else, including users/{uid} itself (for everyone but the admin), listing other
+    // people's data and any collection not named above, is denied.
+  }
+}

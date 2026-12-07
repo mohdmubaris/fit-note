@@ -1,0 +1,12 @@
+# Keep LF everywhere so shell scripts (gradlew, CI) work on Linux and macOS runners.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
+*.jpg binary
+*.wav binary
+*.jar binary
+*.keystore binary
+*.woff2 binary

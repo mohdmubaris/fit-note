@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Today rings (medium): the rings plus the four numbers. Also used as the picker preview. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="14dp">
+
+    <ImageView
+        android:id="@+id/w_rings"
+        android:layout_width="96dp"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_rings_label"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_preview_rings" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:layout_width="68dp" android:layout_height="wrap_content" android:maxLines="1" android:text="Move" android:textColor="#FFFF453A" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/w_move" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="220 / 400 kcal" android:textColor="#FFFFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal">
+            <TextView android:layout_width="68dp" android:layout_height="wrap_content" android:maxLines="1" android:text="Workout" android:textColor="#FF30D158" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/w_workout" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="18 / 45 min" android:textColor="#FFFFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal">
+            <TextView android:layout_width="68dp" android:layout_height="wrap_content" android:maxLines="1" android:text="Steps" android:textColor="#FF64D2FF" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/w_steps" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="6,240 / 8,000" android:textColor="#FFFFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal">
+            <TextView android:layout_width="68dp" android:layout_height="wrap_content" android:maxLines="1" android:text="Water" android:textColor="#FF0A84FF" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/w_water" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="1,250 / 2,000 ml" android:textColor="#FFFFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

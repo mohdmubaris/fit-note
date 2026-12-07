@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "fit-note", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5183 },
+    { "name": "fit-note-preview", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "preview", "--port", "4183", "--strictPort"], "port": 4183 }
+  ]
+}

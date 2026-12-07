@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Today rings (small): Move, Workout, Steps, Water. Also used as the picker preview. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <ImageView
+        android:id="@+id/w_rings"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:contentDescription="@string/widget_rings_label"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_preview_rings" />
+
+    <TextView
+        android:id="@+id/w_rings_center"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:maxLines="1"
+        android:text="220 kcal"
+        android:textColor="#FFFF453A"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+</LinearLayout>

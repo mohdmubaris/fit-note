@@ -1,0 +1,24 @@
+node_modules
+dist
+dev-dist
+release
+*.local
+.env.local
+.env.*.local
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+*.log
+# native build output
+android/app/build
+android/build
+android/.gradle
+android/local.properties
+ios/App/build
+ios/App/Pods
+ios/DerivedData
+*.keystore
+*.jks
+.firebase/
